@@ -134,6 +134,42 @@ async function loadSettings() {
   renderScreen(current.screen);
 }
 
+// Restart: ends every session, so wait on a view that needs none until the
+// device has gone and come back.
+const RESTART_LIMIT = 3 * 60 * 1000;
+
+$('restart-btn').addEventListener('click', async () => {
+  if (!window.confirm('Restart SecureKVM now? Everyone who is watching is disconnected.')) return;
+  $('restart-btn').disabled = true;
+  try {
+    if (await call('/api/settings/restart', {}, $('restart-msg'))) waitForRestart();
+  } finally {
+    $('restart-btn').disabled = false;
+  }
+});
+
+async function waitForRestart() {
+  stopViewer();
+  show('restarting');
+  setStatus('');
+  const start = Date.now();
+  let gone = false;
+  for (;;) {
+    const secs = Math.round((Date.now() - start) / 1000);
+    $('restart-status').textContent = Date.now() - start < RESTART_LIMIT
+      ? `The login page opens when the device is back (${secs} s).`
+      : 'The device is not back yet. Check its power and network cable. Its address may have changed.';
+    await new Promise((r) => setTimeout(r, 1000));
+    let ok = false;
+    try {
+      ok = (await fetch('/api/session', { cache: 'no-store', signal: AbortSignal.timeout(3000) })).ok;
+    } catch { /* down, or not answering yet */ }
+    if (ok && gone) break;
+    if (!ok) gone = true;
+  }
+  location.reload(); // the page may be a different version now
+}
+
 $('reset-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!window.confirm('Delete every setting and restart into first-run setup? This cannot be undone.')) return;

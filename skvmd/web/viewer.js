@@ -219,8 +219,34 @@ $('full-btn').addEventListener('click', async () => {
   // Holding Esc leaves full screen.
   try { await navigator.keyboard?.lock?.(); } catch { /* the browser keeps those keys */ }
 });
+// The bar with Keys and Exit: shown for a moment, then when the pointer
+// rests at the top edge. It is hidden otherwise, as it covers the picture.
+const EDGE_PX = 3, EDGE_MS = 300, BAR_MS = 3000;
+let barTimer = 0;
+let edgeTimer = 0;
+const barInUse = () => $('full-bar').matches(':hover') || $('keys-menu').matches(':popover-open');
+function showBar() {
+  $('full-bar').hidden = false;
+  clearTimeout(barTimer);
+  barTimer = setTimeout(hideBar, BAR_MS);
+}
+function hideBar() {
+  clearTimeout(barTimer);
+  if (document.fullscreenElement && barInUse()) { barTimer = setTimeout(hideBar, 500); return; }
+  $('full-bar').hidden = true;
+}
+$('viewer').addEventListener('pointermove', (e) => {
+  const atEdge = document.fullscreenElement && e.clientY <= EDGE_PX && !e.buttons;
+  if (!atEdge) { clearTimeout(edgeTimer); edgeTimer = 0; return; }
+  if (!edgeTimer) edgeTimer = setTimeout(showBar, EDGE_MS);
+});
+$('viewer').addEventListener('pointerleave', () => { clearTimeout(edgeTimer); edgeTimer = 0; });
+$('full-exit').addEventListener('click', () => document.exitFullscreen());
+
 document.addEventListener('fullscreenchange', () => {
-  if (document.fullscreenElement) return;
+  if (document.fullscreenElement) { showBar(); return; }
+  if ($('keys-menu').matches(':popover-open')) $('keys-menu').hidePopover();
+  hideBar();
   navigator.keyboard?.unlock?.();
   input.releaseAll(); // the keys that left full screen
 });

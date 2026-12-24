@@ -141,6 +141,7 @@ func newServer(addr string, s *server) *http.Server {
 	mux.HandleFunc("POST /api/settings/timezone", s.requireAuth(s.handleSetTimezone))
 	mux.HandleFunc("POST /api/settings/screen", s.requireAuth(s.handleSetScreen))
 	mux.HandleFunc("POST /api/settings/led", s.requireAuth(s.handleSetLED))
+	mux.HandleFunc("POST /api/settings/restart", s.requireAuth(s.handleRestart))
 	mux.HandleFunc("POST /api/settings/reset", s.requireAuth(s.handleReset))
 	mux.HandleFunc("PUT /api/settings/firmware", s.requireAuth(s.handleFirmwareUpload))
 	mux.HandleFunc("POST /api/settings/firmware/install", s.requireAuth(s.handleFirmwareInstall))
@@ -919,6 +920,17 @@ func (s *server) handleAboutText(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---- security: SSH ----
+
+// handleRestart restarts the device (privd does it, unless an update is in
+// progress). Settings are kept; sessions end.
+func (s *server) handleRestart(w http.ResponseWriter, r *http.Request) {
+	if err := s.priv.Restart(); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.audit.Record("restart", clientAddr(r), "from the web page")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
 
 // handleReset deletes every setting and restarts the device into first-run
 // setup (privd does it). Needs the password (and code) again.

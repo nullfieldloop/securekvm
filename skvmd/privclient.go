@@ -57,6 +57,9 @@ func (p *privAPI) SetNTP(s []settings.NTPServer) error {
 func (p *privAPI) TimeSync() (s settings.SyncStatus) { p.get("time.sync", &s); return }
 func (p *privAPI) System() (s settings.SystemInfo)   { p.get("system", &s); return }
 
+// Restart has privd restart the device a second from now.
+func (p *privAPI) Restart() error { return p.c.Call("system.restart", nil, nil) }
+
 func (p *privAPI) SSH() (s settings.SSHStatus) { p.get("ssh.get", &s); return }
 func (p *privAPI) SetSSHEnabled(on bool) error {
 	return p.c.Call("ssh.enable", map[string]bool{"on": on}, nil)
