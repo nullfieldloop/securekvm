@@ -235,7 +235,7 @@ the in-tree driver and `kmpp` must not be used together.
   over configfs; HTTPS UI with a strict CSP; login with bcrypt and optional
   TOTP; audit log. One process, no web server or proxy in front.
 - Keyboard extras: **paste text** (up to 20,000 characters typed on a US
-  layout by the device, with each keystroke waiting until the managed
+  or UK layout by the device, with each keystroke waiting until the managed
   computer has read it; slow mode for BIOS screens) and **special keys** (a
   fixed menu of combinations such as Ctrl+Alt+Delete that the browser would
   otherwise keep). Both go through the device, so network delays can't drop
@@ -243,7 +243,8 @@ the in-tree driver and `kmpp` must not be used together.
 - Video modes: capture follows the HDMI input. skvmd reads the bridge's
   DV timings (`VIDIOC_SUBDEV_QUERY_DV_TIMINGS`) when the stream starts and
   once a second, and reopens capture and encoder when the mode changes. The
-  bitrate scales with the pixel rate (6 Mbit/s at 1080p60, ¼× to 2×); H.264
+  bitrate scales with the pixel rate (6 Mbit/s at 1080p60, ¼× to 2×) and
+  with the chosen quality (25% to 167%); H.264
   level 4.2 up to 1080p60, 5.1 above. Interlaced input is refused.
 - Display mode (EDID, the modes the managed computer offers): SecureKVM
   builds the EDID itself (`skvmd/settings/edid.go`): either "chosen by the
@@ -292,6 +293,7 @@ Sections:
 | Section | Settings |
 | --- | --- |
 | Video & audio | Current HDMI input mode and stream state; display mode (EDID) per computer; HDMI audio on/off (on by default; viewers unmute with the Sound button) |
+| Screen & input | Video quality; names of the computers; keyboard layout for pasted text; own shortcuts; and, saved in the browser only, scrolling, the local pointer and live figures |
 | Virtual media | Upload, list, attach (read-only), detach and delete images |
 | Network | Hostname; IPv4 DHCP or static (address/prefix, gateway); DNS servers (override DHCP). Address changes are applied on trial and revert after 120 s unless confirmed from the new address. |
 | Time | Time zone; NTP servers (NTS-authenticated defaults, or custom with optional NTS); sync status |

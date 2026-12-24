@@ -46,6 +46,7 @@ import (
 	"skvmd/redirect"
 	"skvmd/sandbox"
 	"skvmd/stream"
+	"skvmd/viewer"
 	"skvmd/vmedia"
 )
 
@@ -184,12 +185,13 @@ func serve(args []string) {
 			logger.Print("video: HDMI bridge not found; capturing at a fixed mode")
 		}
 	}
+	viewerStore := viewer.Open(*data, logger)
 	fixed := media.Mode{Width: *width, Height: *height, MilliHz: *fps * 1000}
 	open := func() (stream.Source, error) {
 		if *bridge == "" {
-			return media.Open(*video, fixed.Width, fixed.Height, fixed.FPS(), *bitrate)
+			return media.Open(*video, fixed.Width, fixed.Height, fixed.FPS(), viewerStore.Bitrate(*bitrate))
 		}
-		return media.OpenFollower(*video, *bridge, fixed, *bitrate)
+		return media.OpenFollower(*video, *bridge, fixed, viewerStore.Bitrate(*bitrate))
 	}
 	hub, err := stream.NewHub(open, *udpPort, logger)
 	if err == nil && *audioCard >= 0 {
@@ -273,6 +275,7 @@ func serve(args []string) {
 		auth: a, hub: hub, audit: al, log: logger, certs: certStore,
 		priv: p, redirect: redir, enroll: enroll.New(), media: vmStore,
 		inputMode: inputMode, legal: legal, typer: typer,
+		viewer: viewerStore, bitrate: *bitrate,
 	})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()

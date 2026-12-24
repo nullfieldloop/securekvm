@@ -5,8 +5,10 @@ package stream
 import (
 	"io"
 	"log"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pion/webrtc/v4"
 )
@@ -56,5 +58,53 @@ func TestCheckSessionsRevokes(t *testing.T) {
 	want := []string{"viewer_revoked a", "viewer_disconnect a"}
 	if len(events) != 2 || events[0] != want[0] || events[1] != want[1] {
 		t.Fatalf("events %q, want %q", events, want)
+	}
+}
+
+// fakeSource returns a frame every few milliseconds until closed.
+type fakeSource struct{ closed atomic.Bool }
+
+func (f *fakeSource) Next(time.Duration, bool) ([]byte, bool, bool, error) {
+	time.Sleep(2 * time.Millisecond)
+	return []byte{0, 0, 0, 1, 0x65}, true, true, nil
+}
+func (f *fakeSource) Close() { f.closed.Store(true) }
+
+// Reopen closes the running source and opens a new one, once per change.
+func TestReopen(t *testing.T) {
+	var mu sync.Mutex
+	var opened []*fakeSource
+	h, err := NewHub(func() (Source, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		opened = append(opened, &fakeSource{})
+		return opened[len(opened)-1], nil
+	}, 0, log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(opened) }
+	h.Reopen() // while nobody is watching: the next open already has the setting
+	stop, done := make(chan struct{}), make(chan struct{})
+	go h.run(stop, done)
+	time.Sleep(100 * time.Millisecond)
+	if n := count(); n != 1 {
+		t.Fatalf("opened %d times without a change, want 1", n)
+	}
+	h.Reopen()
+	time.Sleep(100 * time.Millisecond)
+	if n := count(); n != 2 {
+		t.Fatalf("opened %d times after one change, want 2", n)
+	}
+	if !opened[0].closed.Load() || opened[1].closed.Load() {
+		t.Fatal("the old source must be closed and the new one open")
+	}
+	if h.Status() != "streaming" {
+		t.Fatalf("status %q", h.Status())
+	}
+	close(stop)
+	<-done
+	if !opened[1].closed.Load() {
+		t.Fatal("source left open")
 	}
 }

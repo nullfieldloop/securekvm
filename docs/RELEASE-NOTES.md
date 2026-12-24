@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added in this fork
+
+See [FEATURES.md](FEATURES.md).
+
+- The web page has full screen, screenshots, names for the computers, own
+  shortcuts, a UK layout for pasted text, four levels of video quality and
+  scroll settings.
+
 ### Building
 
 - The kernel configuration no longer depends on the build host:

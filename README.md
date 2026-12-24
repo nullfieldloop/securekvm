@@ -16,6 +16,17 @@ and remote session). Treat it as unsupported until it is tested.
 Not affiliated with or endorsed by GL.iNet. "GL.iNet" and "Comet" are used
 only to identify compatible hardware.
 
+## This fork
+
+This is a fork of [SecureKVM](https://github.com/MJWaters1985/securekvm) by Mike
+Waters. It adds features for daily use, and was tested on one GL-RM4PE.
+[docs/FEATURES.md](docs/FEATURES.md) lists them, with what is untested.
+
+This fork has no releases of its own. The release links and the installation steps
+below are for the original project, and its images don't have these features. To use
+them, build an image from this repository. Report a fault in an added feature here,
+not to the original project.
+
 ## Why
 
 The stock firmware includes vendor cloud management, a remote terminal
@@ -33,6 +44,7 @@ ones that are kept.
 | Path | What |
 | --- | --- |
 | `docs/ARCHITECTURE.md` | Design, licensing, security model, phases |
+| `docs/FEATURES.md` | What this fork adds |
 | `sources.lock` | Every upstream source, pinned to a commit or tag |
 | `container/` | Build environment (podman or docker) |
 | `kernel/` | Kernel config, board device trees, drivers, patches and the upstream stable merge (`kernel/stable/`) |

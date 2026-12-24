@@ -1,0 +1,32 @@
+# What this fork adds
+
+This is a fork of [SecureKVM](https://github.com/MJWaters1985/securekvm) by
+Mike Waters. This page lists what it adds to version 0.1.2 and where to find
+it. It was tested on one GL-RM4PE. Nothing here was tested on a GL-RM1PE.
+
+The settings named here are in the web page under Settings.
+
+## Screen and input
+
+- **Full screen.** In Chrome and Edge, key combinations such as Alt+Tab then
+  reach the computer you control. A browser extension can stop that.
+- **Screenshot.** Saves the picture on the computer you are viewing from.
+- **Names for the computers.** Shown on the switch buttons (Screen & input).
+- **Your own shortcuts.** Up to 30 key combinations, listed first in the Keys
+  menu (Screen & input).
+- **Keyboard layout.** US or UK English for pasted text (Screen & input).
+- **Video quality.** Four levels, 1.5 to 10 Mbit/s at 1080p60 (Screen & input).
+- **Browser settings.** Scroll direction and speed, the local mouse pointer,
+  and live figures for bitrate, frame rate, lost packets and delay. They are
+  saved in the browser only.
+
+## Known limits
+
+- This fork publishes no images and no signed updates. Build it yourself, as
+  the [README](../README.md#building-work-in-progress) describes.
+- An update from the original project replaces the image, so it removes these
+  features.
+- The original project's local console limit still applies: a monitor, keyboard
+  and mouse plugged into the KVM itself are untested.
+- At 3840x2160 and 30 Hz the video can stop for about 3 seconds from time to
+  time. A fix is being tested.

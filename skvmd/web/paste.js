@@ -9,11 +9,22 @@
 
   const normalized = () => text.value.replace(/\r\n?/g, '\n');
 
-  // Characters a US layout can't type (mirrors the device's check).
+  // The layouts and the characters each can type (viewer.js).
+  const layout = $('paste-layout');
+  const chars = new Map();
+  window.renderLayouts = (list, saved) => {
+    for (const l of list) chars.set(l.id, new Set(l.chars));
+    fillChoices(layout, list, (l) => l.name, saved);
+    if (dlg.open) check();
+  };
+
+  // Characters the layout can't type (mirrors the device's check).
   function unsupported(s) {
+    const ok = chars.get(layout.value);
     const out = [];
+    if (!ok) return out; // not loaded: the device checks
     for (const c of s) {
-      if (!/[\x20-\x7e\t\n]/.test(c) && !out.includes(c)) out.push(c);
+      if (!ok.has(c) && !out.includes(c)) out.push(c);
     }
     return out.map((c) => (c.codePointAt(0) < 0x20 || c === '\x7f'
       ? 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : c));
@@ -45,6 +56,7 @@
     $('paste-stop').hidden = !active;
     text.disabled = active;
     $('paste-slow').disabled = active;
+    layout.disabled = active;
     const pct = st.total ? Math.floor((100 * st.done) / st.total) : 0;
     $('paste-btn').textContent = active ? `Typing… ${pct}%` : 'Paste text';
     if (active) msg('Typing. Keep your hands off the keyboard on the screen until it finishes.');
@@ -86,7 +98,7 @@
     const r = await api('/api/type', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: s, slow: $('paste-slow').checked }),
+      body: JSON.stringify({ text: s, layout: layout.value, slow: $('paste-slow').checked }),
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -108,6 +120,7 @@
   $('paste-send').addEventListener('click', send);
   $('paste-stop').addEventListener('click', () => api('/api/type/cancel', { method: 'POST' }).then(refresh));
   text.addEventListener('input', check);
+  layout.addEventListener('change', check);
   text.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
   });

@@ -13,6 +13,7 @@
 <script src="/paste.js" defer></script>
 <script src="/keys.js" defer></script>
 <script src="/switch.js" defer></script>
+<script src="/viewer.js" defer></script>
 </head>
 <body>
 <header>
@@ -20,6 +21,8 @@
   <span id="status" class="status" aria-live="polite"></span>
   <span id="ports" class="ports" role="group" aria-label="Computer" hidden></span>
   <button id="sound-btn" type="button" aria-pressed="false" hidden>Sound off</button>
+  <button id="full-btn" type="button" hidden>Full screen</button>
+  <button id="shot-btn" type="button" hidden>Screenshot</button>
   <button id="keys-btn" type="button" popovertarget="keys-menu" hidden>Keys</button>
   <button id="paste-btn" type="button" hidden>Paste text</button>
   <button id="media-btn" type="button" hidden>Virtual media</button>
@@ -89,6 +92,7 @@
     <div class="settings-layout">
       <nav class="settings-nav" aria-label="Settings sections">
         <a href="#settings/video" data-sec="video">Video &amp; audio</a>
+        <a href="#settings/viewer" data-sec="viewer">Screen &amp; input</a>
         <a href="#settings/media" data-sec="media">Virtual media</a>
         <a href="#settings/network" data-sec="network">Network</a>
         <a href="#settings/time" data-sec="time">Time</a>
@@ -134,6 +138,59 @@
           <label class="check"><input type="checkbox" id="audio-enabled"> Pass the managed computer's HDMI audio to the viewer</label>
           <span id="audio-msg" class="muted small" role="status"></span>
           <p class="muted small">Viewers turn sound on with the Sound button above the screen. The managed computer must use this HDMI output for sound.</p>
+        </div>
+
+        <!-- Screen & input -->
+        <div class="panel" data-panel="viewer" hidden>
+          <h1>Screen &amp; input</h1>
+          <h2>Video quality</h2>
+          <div class="inline-form">
+            <select id="viewer-quality" aria-label="Video quality"></select>
+            <span id="viewer-quality-msg" class="muted small" role="status"></span>
+          </div>
+          <p class="muted small">The figures are for 1920 × 1080 at 60 Hz. The KVM adjusts them to the computer's resolution,
+            up to twice as much. Everyone who is watching gets the same quality, and the picture restarts when you change it.</p>
+          <h2>Names of the computers</h2>
+          <form id="port-names-form">
+            <div class="form-grid">
+              <label for="port-name-1">Computer 1</label><input id="port-name-1" maxlength="24" autocomplete="off">
+              <label for="port-name-2">Computer 2</label><input id="port-name-2" maxlength="24" autocomplete="off">
+              <label for="port-name-3">Computer 3</label><input id="port-name-3" maxlength="24" autocomplete="off">
+              <label for="port-name-4">Computer 4</label><input id="port-name-4" maxlength="24" autocomplete="off">
+            </div>
+            <div class="row"><button type="submit">Save names</button>
+              <span id="port-names-msg" class="muted small" role="status"></span></div>
+          </form>
+          <h2>Pasted text</h2>
+          <div class="inline-form">
+            <label for="viewer-layout">Keyboard layout</label>
+            <select id="viewer-layout"></select>
+            <span id="viewer-layout-msg" class="muted small" role="status"></span>
+          </div>
+          <p class="muted small">Choose the layout that is set on the computer you control. You can change it for one text in the
+            Paste text window.</p>
+          <h2>Your shortcuts</h2>
+          <table id="shortcut-table" hidden><thead><tr><th>Name</th><th>Keys</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table>
+          <form id="shortcut-form">
+            <div class="form-grid">
+              <label for="shortcut-name">Name</label>
+              <input id="shortcut-name" maxlength="24" required autocomplete="off">
+              <span class="label">Hold</span><span id="shortcut-mods" class="radios"></span>
+              <label for="shortcut-key">Key</label><select id="shortcut-key"></select>
+            </div>
+            <div class="row"><button type="submit" id="shortcut-add">Add shortcut</button>
+              <span id="shortcut-msg" class="muted small" role="status"></span></div>
+          </form>
+          <h2>This browser</h2>
+          <p class="muted small">Saved in this browser only.</p>
+          <label class="check"><input type="checkbox" id="local-reverse"> Reverse the scroll direction</label>
+          <div class="inline-form scroll-speed">
+            <label for="local-speed">Scroll speed</label>
+            <input type="range" id="local-speed" min="1" max="5" step="1">
+            <output id="local-speed-out" for="local-speed"></output>
+          </div>
+          <label class="check"><input type="checkbox" id="local-pointer"> Keep this computer's mouse pointer visible over the picture</label>
+          <label class="check"><input type="checkbox" id="local-figures"> Show bitrate, frame rate, lost packets and delay above the picture</label>
         </div>
 
         <div class="panel" data-panel="media">
@@ -561,11 +618,12 @@
   <dialog id="paste-dlg" aria-labelledby="paste-title">
     <form id="paste-form" method="dialog">
       <h2 id="paste-title">Paste text</h2>
-      <p class="muted small">The text is typed on the managed computer as on a US keyboard layout, with
-        Caps Lock off. Click where it should go on the screen first.</p>
+      <p class="muted small">The text is typed on the managed computer with Caps Lock off. Choose the keyboard
+        layout that is set there, and click where the text should go on the screen first.</p>
       <textarea id="paste-text" rows="8" spellcheck="false" autocomplete="off" aria-label="Text to type"></textarea>
       <div class="row">
         <span id="paste-count" class="muted small"></span>
+        <span class="paste-layout"><label for="paste-layout">Layout</label> <select id="paste-layout"></select></span>
         <label class="check"><input type="checkbox" id="paste-slow"> Type slowly (BIOS setup, slow computers)</label>
       </div>
       <div id="paste-progress-row" hidden>

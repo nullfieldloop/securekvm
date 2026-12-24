@@ -8,10 +8,14 @@ let switchBusy = false;
 
 function portTitle(p, selected) {
   const what = [p.hdmi ? 'video connected' : 'no video', p.usb ? 'USB connected' : 'no USB'].join(', ');
-  return `Computer ${p.port}: ${what}${selected ? ' (selected)' : ''}`;
+  const name = viewerCfg?.settings.port_names[p.port - 1]; // viewer.js
+  return `Computer ${p.port}${name ? ` (${name})` : ''}: ${what}${selected ? ', selected' : ''}`;
 }
 
 let lastSwitch = null;
+
+// Called by viewer.js when the names were loaded or changed.
+function renamePorts() { renderSwitch(lastSwitch); }
 
 function renderSwitch(sw) {
   lastSwitch = sw;
@@ -25,7 +29,6 @@ function renderSwitch(sw) {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.port = p.port;
-      b.textContent = p.port;
       b.addEventListener('click', () => selectPort(p.port));
       box.append(b);
     }
@@ -34,6 +37,7 @@ function renderSwitch(sw) {
     const b = box.querySelector(`button[data-port="${p.port}"]`);
     if (!b) continue;
     const selected = p.port === sw.port;
+    b.textContent = viewerCfg?.settings.port_names[p.port - 1] || p.port;
     b.setAttribute('aria-pressed', selected ? 'true' : 'false');
     b.classList.toggle('empty', !p.hdmi && !p.usb);
     b.title = portTitle(p, selected);
@@ -56,7 +60,7 @@ const SWITCH_GIVE_UP_MS = 30000;
 function beginSwitch(port) {
   endSwitch();
   switching = { port, start: Date.now(), minMs: SWITCH_MIN_MS, liveSince: 0, timer: setInterval(pollStatus, 500) };
-  $('switching-text').textContent = `SecureKVM is switching sources to computer ${port}…`;
+  $('switching-text').textContent = `SecureKVM is switching sources to ${portName(port)}…`;
   $('switching-sub').textContent = '';
   $('switching').hidden = false;
 }
@@ -84,11 +88,11 @@ function switchProgress(video) {
   } else if (waited >= switching.minMs && target && !target.hdmi && !switching.liveSince) {
     const port = switching.port;
     endSwitch();
-    setStatus(`computer ${port}: no video connected`);
+    setStatus(`${portName(port)}: no video connected`);
   } else if (waited >= SWITCH_GIVE_UP_MS) {
     const port = switching.port;
     endSwitch();
-    setStatus(`no picture from computer ${port}: is it on and connected?`);
+    setStatus(`no picture from ${portName(port)}: is it on and connected?`);
   } else if (waited >= 10000) {
     $('switching-sub').textContent = 'Waiting for the computer to send a picture.';
   }
@@ -98,7 +102,7 @@ async function selectPort(port) {
   if (switchBusy) return;
   switchBusy = true;
   for (const b of $('ports').querySelectorAll('button')) b.disabled = true;
-  setStatus(`switching to computer ${port}…`);
+  setStatus(`switching to ${portName(port)}…`);
   beginSwitch(port);
   try {
     const r = await api('/api/switch', {
@@ -117,7 +121,7 @@ async function selectPort(port) {
       switching.liveSince = 0;
       if (body.redetect) {
         switching.minMs = REDETECT_MIN_MS;
-        $('switching-sub').textContent = `Computer ${port} is detecting its display mode.`;
+        $('switching-sub').textContent = `Waiting for ${portName(port)} to detect its display mode.`;
       }
     }
   } finally {

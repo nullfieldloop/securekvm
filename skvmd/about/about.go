@@ -18,7 +18,7 @@ import (
 const (
 	Copyright  = "Copyright © 2026 Mike Waters"
 	License    = "GPL-2.0-only"
-	SourceURL  = "https://github.com/MJWaters1985/securekvm"
+	SourceURL  = "https://github.com/nullfieldloop/securekvm"
 	SupportURL = "https://buymeacoffee.com/mjwaters1985"
 )
 

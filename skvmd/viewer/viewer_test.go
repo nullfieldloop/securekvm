@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+package viewer
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+var quiet = log.New(io.Discard, "", 0)
+
+func change(t *testing.T, s string) Change {
+	t.Helper()
+	var c Change
+	if err := json.Unmarshal([]byte(s), &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestUpdateIsKept(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, quiet)
+	if !reflect.DeepEqual(s.Get(), Default()) {
+		t.Fatalf("not the defaults: %+v", s.Get())
+	}
+	got, err := s.Update(change(t, `{"port_names":[" NAS ","","Büro <b>",""],"layout":"uk"}`))
+	if err != nil || !reflect.DeepEqual(got, []string{"port names", "layout"}) {
+		t.Fatalf("changed %q, err %v", got, err)
+	}
+	if _, err := s.Update(change(t, `{"shortcuts":[{"name":"Task view","keys":[227,43]}],"quality":"low"}`)); err != nil {
+		t.Fatal(err)
+	}
+	want := Config{PortNames: []string{"NAS", "", "Büro <b>", ""}, Layout: "uk", Quality: "low",
+		Shortcuts: []Shortcut{{"Task view", []int{0xe3, 0x2b}}}}
+	if !reflect.DeepEqual(s.Get(), want) {
+		t.Fatalf("got %+v", s.Get())
+	}
+	if again := Open(dir, quiet).Get(); !reflect.DeepEqual(again, want) {
+		t.Fatalf("after a restart: %+v", again)
+	}
+	// The same values again change nothing.
+	if got, err := s.Update(change(t, `{"quality":"low","layout":"uk"}`)); err != nil || len(got) != 0 {
+		t.Fatalf("changed %q, err %v", got, err)
+	}
+	// Only the settings file is left in the directory, readable by its owner only.
+	ents, _ := os.ReadDir(dir)
+	if len(ents) != 1 || ents[0].Name() != "viewer.json" {
+		t.Fatalf("files: %v", ents)
+	}
+	if st, _ := os.Stat(filepath.Join(dir, "viewer.json")); st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", st.Mode())
+	}
+}
+
+func TestUpdateRejects(t *testing.T) {
+	s := Open(t.TempDir(), quiet)
+	many := `{"shortcuts":[` + strings.TrimSuffix(strings.Repeat(`{"name":"x","keys":[4]},`, MaxShortcuts+1), ",") + `]}`
+	for _, c := range []string{
+		`{"port_names":["a","b","c"]}`,
+		`{"port_names":["a","b","c","d","e"]}`,
+		`{"port_names":["` + strings.Repeat("ä", MaxName+1) + `","","",""]}`,
+		`{"port_names":["a\nb","","",""]}`,
+		`{"port_names":["a\u202eb","","",""]}`,
+		`{"shortcuts":[{"name":" ","keys":[4]}]}`,
+		`{"shortcuts":[{"name":"x","keys":[]}]}`,
+		`{"shortcuts":[{"name":"x","keys":[260]}]}`,
+		`{"shortcuts":[{"name":"x","keys":[-1]}]}`,
+		`{"shortcuts":[{"name":"x","keys":[102]}]}`,
+		`{"shortcuts":[{"name":"x","keys":[4]},{"name":"x","keys":[5]}]}`,
+		many,
+		`{"layout":"xx"}`, `{"layout":""}`, `{"quality":"ultra"}`,
+		`{"layout":"uk","quality":"ultra"}`, // one bad part: nothing is saved
+	} {
+		if got, err := s.Update(change(t, c)); err == nil {
+			t.Errorf("accepted %.80s (%q)", c, got)
+		}
+	}
+	if !reflect.DeepEqual(s.Get(), Default()) {
+		t.Fatalf("a refused change was kept: %+v", s.Get())
+	}
+	if _, err := s.Update(change(t, `{"port_names":["`+strings.Repeat("ä", MaxName)+`","","",""]}`)); err != nil {
+		t.Fatalf("longest name: %v", err)
+	}
+}
+
+func TestDamagedFile(t *testing.T) {
+	for _, body := range []string{"", "{", `{"layout":"xx"}`, `{"port_names":["a"]}`, `[]`,
+		`{"shortcuts":[{"name":"x","keys":[999]}]}`, strings.Repeat(" ", maxFile+1)} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "viewer.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		s := Open(dir, log.New(&out, "", 0))
+		if !reflect.DeepEqual(s.Get(), Default()) {
+			t.Errorf("%.40q: %+v", body, s.Get())
+		}
+		if out.Len() == 0 {
+			t.Errorf("%.40q: nothing logged", body)
+		}
+		if _, err := s.Update(change(t, `{"layout":"uk"}`)); err != nil {
+			t.Errorf("%.40q: can't save afterwards: %v", body, err)
+		}
+	}
+	// Null lists come out as empty ones, which the page can loop over.
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "viewer.json"), []byte(`{"shortcuts":null}`), 0o600)
+	if b, _ := json.Marshal(Open(dir, quiet).Get()); bytes.Contains(b, []byte("null")) {
+		t.Fatalf("%s", b)
+	}
+}
+
+func TestSaveError(t *testing.T) {
+	s := Open(filepath.Join(t.TempDir(), "missing"), quiet)
+	_, err := s.Update(change(t, `{"layout":"uk"}`))
+	var se *SaveError
+	if !errors.As(err, &se) || s.Get().Layout != "us" {
+		t.Fatalf("err %v, layout %q", err, s.Get().Layout)
+	}
+}
+
+func TestQuality(t *testing.T) {
+	const base = 6_000_000
+	want := map[string]float64{"low": 1.5, "medium": 3, "high": 6, "best": 10}
+	s := Open(t.TempDir(), quiet)
+	if s.Bitrate(base) != base {
+		t.Fatalf("default bitrate %d", s.Bitrate(base))
+	}
+	for _, q := range Qualities(base) {
+		if q.Mbps != want[q.ID] {
+			t.Errorf("%s: %v Mbit/s, want %v", q.ID, q.Mbps, want[q.ID])
+		}
+		id := q.ID
+		if _, err := s.Update(Change{Quality: &id}); err != nil {
+			t.Fatal(err)
+		}
+		if got := float64(s.Bitrate(base)) / 1e6; got < q.Mbps-0.05 || got > q.Mbps+0.05 {
+			t.Errorf("%s: %v Mbit/s", q.ID, got)
+		}
+	}
+}
