@@ -147,6 +147,7 @@ func newServer(addr string, s *server) *http.Server {
 	mux.HandleFunc("POST /api/settings/display", s.requireAuth(s.handleSetDisplay))
 	mux.HandleFunc("POST /api/settings/timezone", s.requireAuth(s.handleSetTimezone))
 	mux.HandleFunc("POST /api/settings/screen", s.requireAuth(s.handleSetScreen))
+	mux.HandleFunc("POST /api/settings/screen/pin", s.requireAuth(s.handleSetScreenPIN))
 	mux.HandleFunc("POST /api/settings/led", s.requireAuth(s.handleSetLED))
 	mux.HandleFunc("POST /api/settings/restart", s.requireAuth(s.handleRestart))
 	mux.HandleFunc("POST /api/settings/reset", s.requireAuth(s.handleReset))
@@ -980,6 +981,31 @@ func (s *server) handleSetScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit.Record("settings_screen", clientAddr(r), fmt.Sprintf("time %s, date %s, brightness %d%%, dim [%s], touch to switch %s",
 		c.TimeFormat, c.DateFormat, c.Brightness, strings.Join(periods, ", "), map[bool]string{true: "on", false: "off"}[c.TouchSwitch]))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleSetScreenPIN sets or removes ("") the PIN for the front display. It
+// is never logged, and only privd keeps it, as a hash.
+func (s *server) handleSetScreenPIN(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PIN *string `json:"pin"`
+	}
+	if !readJSON(w, r, 1<<10, &req) {
+		return
+	}
+	if req.PIN == nil {
+		writeErr(w, http.StatusBadRequest, "missing PIN")
+		return
+	}
+	if err := s.priv.SetScreenPIN(*req.PIN); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	event := "front_pin_set"
+	if *req.PIN == "" {
+		event = "front_pin_removed"
+	}
+	s.audit.Record(event, clientAddr(r), "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

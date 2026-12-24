@@ -6,12 +6,14 @@
 package screen
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gomedium"
@@ -217,6 +219,52 @@ func fitName(name string, w int) (font.Face, string) {
 		r = r[:len(r)-1]
 	}
 	return f, strings.TrimSpace(string(r)) + "…"
+}
+
+// Keypad is the page to enter the PIN: dots for the digits so far on the
+// left, the keys on the right. pressed is the key under a finger, 0 for none.
+func Keypad(digits int, wrong bool, pressed byte) *image.RGBA {
+	img := page()
+	left := image.Rect(0, 0, keyX, Height)
+	if wrong {
+		centred(img, left, 66, face(true, 24), color.RGBA{255, 130, 120, 255}, "Wrong PIN")
+	} else {
+		centred(img, left, 66, face(true, 24), fg, "Enter PIN")
+	}
+	const dot, step = 10, 17
+	x := left.Min.X + (left.Dx()-(digits*step-(step-dot)))/2
+	for i := range digits {
+		r := image.Rect(0, 0, dot, dot).Add(image.Pt(x+i*step, 96))
+		draw.Draw(img, r, image.NewUniform(fg), image.Point{}, draw.Src)
+	}
+	for row := range keys {
+		for col, k := range keys[row] {
+			r := image.Rect(0, 0, keyW, keyH).Add(image.Pt(keyX+col*keyStep, keyY+row*keyRow))
+			fill, text := color.RGBA{44, 48, 58, 255}, fg
+			if k == pressed {
+				fill, text = fg, bg
+			}
+			draw.Draw(img, r, image.NewUniform(fill), image.Point{}, draw.Src)
+			switch k {
+			case keyDelete:
+				centred(img, r, r.Min.Y+47, face(true, 24), text, "Del")
+			case keyEnter:
+				centred(img, r, r.Min.Y+47, face(true, 24), text, "OK")
+			default:
+				centred(img, r, r.Min.Y+53, face(true, 42), text, string(rune(k)))
+			}
+		}
+	}
+	return img
+}
+
+// Locked says how long no PIN is accepted.
+func Locked(wait time.Duration) *image.RGBA {
+	left := fmt.Sprintf("%d seconds", int((wait+time.Second-1)/time.Second))
+	if wait > 2*time.Minute {
+		left = fmt.Sprintf("%d minutes", int((wait+time.Minute-1)/time.Minute))
+	}
+	return page(line{"Too many wrong PINs", 44, true, fg}, line{"Try again in " + left, 28, false, subtle})
 }
 
 // ToPanel turns a landscape page a quarter clockwise into the panel's
