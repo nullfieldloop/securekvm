@@ -16,6 +16,7 @@ See [FEATURES.md](FEATURES.md).
 - Touch control, an on-screen keyboard, and a setting that keeps a computer
   awake.
 - Phones and tablets can type with their own keyboard.
+- A relative mouse for BIOS screens and games, off by default.
 
 ### Building
 

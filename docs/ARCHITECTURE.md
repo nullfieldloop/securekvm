@@ -232,7 +232,8 @@ the in-tree driver and `kmpp` must not be used together.
 - KVM server: **skvmd** (`skvmd/`, Go + a small C layer), purpose-built:
   V4L2 capture → Rockchip MPP H.264 → WebRTC (pion, ICE-lite, host
   candidates only, no STUN/TURN/mDNS); USB HID keyboard and absolute mouse
-  over configfs; HTTPS UI with a strict CSP; login with bcrypt and optional
+  over configfs, plus a relative boot-protocol mouse while a computer is set to
+  use it; HTTPS UI with a strict CSP; login with bcrypt and optional
   TOTP; audit log. One process, no web server or proxy in front.
 - Keyboard extras: **paste text** (up to 20,000 characters typed on a US
   or UK layout by the device, with each keystroke waiting until the managed
@@ -293,7 +294,7 @@ Sections:
 | Section | Settings |
 | --- | --- |
 | Video & audio | Current HDMI input mode and stream state; display mode (EDID) per computer; HDMI audio on/off (on by default; viewers unmute with the Sound button) |
-| Screen & input | Video quality; names of the computers; keeping a computer awake; keyboard layout for pasted text; own shortcuts; and, saved in the browser only, scrolling, the local pointer and live figures |
+| Screen & input | Video quality; names of the computers; keeping a computer awake; relative mouse; keyboard layout for pasted text; own shortcuts; and, saved in the browser only, scrolling, the local pointer and live figures |
 | Virtual media | Upload, list, attach (read-only), detach and delete images |
 | Network | Hostname; IPv4 DHCP or static (address/prefix, gateway); DNS servers (override DHCP). Address changes are applied on trial and revert after 120 s unless confirmed from the new address. |
 | Time | Time zone; NTP servers (NTS-authenticated defaults, or custom with optional NTS); sync status |

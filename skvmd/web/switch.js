@@ -19,6 +19,7 @@ function renamePorts() { renderSwitch(lastSwitch); }
 
 function renderSwitch(sw) {
   lastSwitch = sw;
+  window.applyMouse?.(); // viewer.js
   const box = $('ports');
   if (!sw || !sw.present || $('viewer').hidden) { box.hidden = true; return; }
   if (!box.childElementCount) {

@@ -3,8 +3,9 @@
 // Tap: left click. Hold, then lift, or tap with two fingers: right click.
 // Hold, then move: drag. One finger moves the pointer, or the zoomed picture;
 // two fingers scroll; pinching zooms. With the touchpad option a finger moves
-// the pointer from where it is, and taps click there. Uses RemoteInput
-// (input.js), which sends the reports.
+// the pointer from where it is, and taps click there. So it does with the
+// relative mouse, which can't go to a place. Uses RemoteInput (input.js),
+// which sends the reports.
 
 const TAP_PX = 10; // a finger that moves less than this is holding still
 const HOLD_MS = 450;
@@ -42,6 +43,9 @@ class TouchControl {
     video.addEventListener('resize', () => this.setView(this.zoom, this.tx, this.ty));
   }
 
+  // A finger moves the pointer from where it is.
+  pad() { return this.touchpad || this.input.relative; }
+
   // ---- fingers ----
 
   down(e) {
@@ -52,7 +56,7 @@ class TouchControl {
       this.start = Date.now();
       this.moved = e.timeStamp;
       // On the black bars there is nothing to touch, except as a touchpad.
-      this.onPicture = this.touchpad || this.input.toAbs(e)[2];
+      this.onPicture = this.pad() || this.input.toAbs(e)[2];
       this.mode = 'wait';
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.hold(t), HOLD_MS);
@@ -82,7 +86,7 @@ class TouchControl {
       case 'wait':
         if (!far) return;
         clearTimeout(this.timer);
-        if (this.zoom > 1 && !this.touchpad) this.mode = 'pan';
+        if (this.zoom > 1 && !this.pad()) this.mode = 'pan';
         else this.mode = this.onPicture ? 'move' : 'done';
         return this.move1(e, t.x - t.x0, t.y - t.y0);
       case 'hold':
@@ -103,7 +107,7 @@ class TouchControl {
     if (this.mode === 'pan') return this.setView(this.zoom, this.tx + dx, this.ty + dy);
     if (this.mode !== 'move' && this.mode !== 'drag') return;
     const buttons = this.mode === 'drag' ? 1 : 0;
-    if (!this.touchpad) {
+    if (!this.pad()) {
       const [x, y] = this.input.toAbs(e);
       return this.input.report(x, y, buttons);
     }
@@ -111,7 +115,12 @@ class TouchControl {
     const dt = Math.max(1, e.timeStamp - this.moved);
     this.moved = e.timeStamp;
     // Slow for small movements, faster for a swipe across.
-    const gain = Math.min(2.5, 0.6 + (1.2 * Math.hypot(dx, dy)) / dt) * (MAX_ABS / this.zoom);
+    const speed = Math.min(2.5, 0.6 + (1.2 * Math.hypot(dx, dy)) / dt) / this.zoom;
+    if (this.input.relative) {
+      const k = (speed * (this.video.videoWidth || p.w)) / p.w; // the computer's pixels
+      return this.input.reportMove(dx * k, dy * k, buttons);
+    }
+    const gain = speed * MAX_ABS;
     const x = clampTo(this.input.x + (dx / p.w) * gain);
     const y = clampTo(this.input.y + (dy / p.h) * gain);
     this.input.report(x, y, buttons);
@@ -209,7 +218,7 @@ class TouchControl {
 
   // Moves to the place first, then presses there.
   press(x, y, button) {
-    if (!this.touchpad) this.input.report(...this.input.toAbs({ clientX: x, clientY: y }).slice(0, 2), 0);
+    if (!this.pad()) this.input.report(...this.input.toAbs({ clientX: x, clientY: y }).slice(0, 2), 0);
     this.input.report(this.input.x, this.input.y, button);
   }
 

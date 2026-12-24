@@ -44,7 +44,7 @@ func TestUpdateIsKept(t *testing.T) {
 	}
 	want := Config{PortNames: []string{"NAS", "", "Büro <b>", ""}, Layout: "uk", Quality: "low",
 		Shortcuts: []Shortcut{{"Task view", []int{0xe3, 0x2b}}},
-		KeepAwake: []bool{false, true, false, false}}
+		KeepAwake: []bool{false, true, false, false}, Relative: make([]bool, Ports)}
 	if !reflect.DeepEqual(s.Get(), want) {
 		t.Fatalf("got %+v", s.Get())
 	}
@@ -82,6 +82,7 @@ func TestUpdateRejects(t *testing.T) {
 		`{"shortcuts":[{"name":"x","keys":[4]},{"name":"x","keys":[5]}]}`,
 		many,
 		`{"keep_awake":[true]}`, `{"keep_awake":[]}`,
+		`{"relative_mouse":[true]}`, `{"relative_mouse":[]}`,
 		`{"layout":"xx"}`, `{"layout":""}`, `{"quality":"ultra"}`,
 		`{"layout":"uk","quality":"ultra"}`, // one bad part: nothing is saved
 	} {
@@ -154,7 +155,7 @@ func TestQuality(t *testing.T) {
 	}
 }
 
-// The file of the version before keep_awake was added keeps its settings.
+// A file from before keep_awake and relative_mouse were added keeps its settings.
 func TestOlderFile(t *testing.T) {
 	dir := t.TempDir()
 	old := `{"port_names":["NAS","","",""],"shortcuts":[],"layout":"uk","quality":"best"}`
@@ -165,5 +166,21 @@ func TestOlderFile(t *testing.T) {
 	want.PortNames[0], want.Layout, want.Quality = "NAS", "uk", "best"
 	if got := Open(dir, quiet).Get(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRelative(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir, quiet)
+	if s.AnyRelative() || s.Relative(1) {
+		t.Fatal("on by default")
+	}
+	got, err := s.Update(change(t, `{"relative_mouse":[false,true,false,false]}`))
+	if err != nil || !reflect.DeepEqual(got, []string{"relative mouse"}) {
+		t.Fatalf("%q, %v", got, err)
+	}
+	s = Open(dir, quiet)
+	if !s.AnyRelative() || s.Relative(1) || !s.Relative(2) || s.Relative(0) || s.Relative(5) {
+		t.Fatalf("%+v", s.Get())
 	}
 }

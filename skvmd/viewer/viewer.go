@@ -2,9 +2,9 @@
 
 // Package viewer keeps the viewer's shared settings: names for the ports of
 // the switch, the owner's key combinations, the keyboard layout for pasted
-// text, the video quality and which computers are kept awake. They live in one file in skvmd's own state
-// directory, so the root helper is not involved, and a settings reset
-// deletes them.
+// text, the video quality, and which computers are kept awake or get a
+// relative mouse. They live in one file in skvmd's own state directory, so
+// the root helper is not involved, and a settings reset deletes them.
 package viewer
 
 import (
@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -43,6 +44,7 @@ type Config struct {
 	Layout    string     `json:"layout"`
 	Quality   string     `json:"quality"`
 	KeepAwake []bool     `json:"keep_awake"` // one per port
+	Relative  []bool     `json:"relative_mouse"`
 }
 
 // Quality is a choice of video bitrate, as a share of the service's own.
@@ -85,7 +87,8 @@ func findQuality(id string) (Quality, bool) {
 // Default is the setting before the owner changes anything.
 func Default() Config {
 	return Config{PortNames: make([]string, Ports), Shortcuts: []Shortcut{},
-		Layout: hid.DefaultLayout, Quality: DefaultQuality, KeepAwake: make([]bool, Ports)}
+		Layout: hid.DefaultLayout, Quality: DefaultQuality, KeepAwake: make([]bool, Ports),
+		Relative: make([]bool, Ports)}
 }
 
 func checkName(s string) error {
@@ -115,6 +118,9 @@ func (c Config) Validate() error {
 	}
 	if len(c.KeepAwake) != Ports {
 		return fmt.Errorf("%d keep-awake settings are needed", Ports)
+	}
+	if len(c.Relative) != Ports {
+		return fmt.Errorf("%d mouse settings are needed", Ports)
 	}
 	if len(c.Shortcuts) > MaxShortcuts {
 		return fmt.Errorf("at most %d shortcuts", MaxShortcuts)
@@ -158,6 +164,7 @@ type Change struct {
 	Layout    *string     `json:"layout"`
 	Quality   *string     `json:"quality"`
 	KeepAwake *[]bool     `json:"keep_awake"`
+	Relative  *[]bool     `json:"relative_mouse"`
 }
 
 // Store is safe for concurrent use.
@@ -206,6 +213,7 @@ func read(path string) (Config, error) {
 func (c Config) copy() Config {
 	c.PortNames = append([]string{}, c.PortNames...)
 	c.KeepAwake = append([]bool{}, c.KeepAwake...)
+	c.Relative = append([]bool{}, c.Relative...)
 	sc := make([]Shortcut, len(c.Shortcuts))
 	for i, s := range c.Shortcuts {
 		sc[i] = Shortcut{Name: s.Name, Keys: append([]int{}, s.Keys...)}
@@ -226,6 +234,20 @@ func (s *Store) KeepAwake(port int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return port >= 1 && port <= len(s.cfg.KeepAwake) && s.cfg.KeepAwake[port-1]
+}
+
+// Relative reports whether the computer on port gets the relative mouse.
+func (s *Store) Relative(port int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return port >= 1 && port <= len(s.cfg.Relative) && s.cfg.Relative[port-1]
+}
+
+// AnyRelative reports whether any computer gets the relative mouse.
+func (s *Store) AnyRelative() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.cfg.Relative, true)
 }
 
 // Bitrate is the chosen quality's bitrate for a service bitrate of base.
@@ -263,6 +285,9 @@ func (s *Store) Update(ch Change) (changed []string, err error) {
 	if ch.KeepAwake != nil {
 		c.KeepAwake = *ch.KeepAwake
 	}
+	if ch.Relative != nil {
+		c.Relative = *ch.Relative
+	}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -281,6 +306,9 @@ func (s *Store) Update(ch Change) (changed []string, err error) {
 	}
 	if !same(c.KeepAwake, s.cfg.KeepAwake) {
 		changed = append(changed, "keep awake")
+	}
+	if !same(c.Relative, s.cfg.Relative) {
+		changed = append(changed, "relative mouse")
 	}
 	if len(changed) == 0 {
 		return nil, nil

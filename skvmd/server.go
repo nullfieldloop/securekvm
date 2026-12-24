@@ -57,6 +57,8 @@ type server struct {
 	typer     *hid.Typer // nil without a USB keyboard
 	viewer    *viewer.Store
 	bitrate   int // the video bitrate at 1080p60 that the qualities scale
+	// setRelative adds or removes the relative mouse (USB reconnects).
+	setRelative func(on bool) error
 	// firmwareMu: one firmware upload or install at a time
 	firmwareMu sync.Mutex
 }
@@ -779,6 +781,7 @@ func (s *server) handleSetViewer(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, 32<<10, &req) {
 		return
 	}
+	before := s.viewer.Get().Relative
 	changed, err := s.viewer.Update(req)
 	var se *viewer.SaveError
 	switch {
@@ -789,6 +792,14 @@ func (s *server) handleSetViewer(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if slices.Contains(changed, "relative mouse") {
+		if err := s.setRelative(s.viewer.AnyRelative()); err != nil {
+			s.log.Printf("relative mouse: %v", err)
+			_, _ = s.viewer.Update(viewer.Change{Relative: &before})
+			writeErr(w, http.StatusInternalServerError, "the mouse could not be changed: "+err.Error())
+			return
+		}
 	}
 	if len(changed) > 0 {
 		s.audit.Record("settings_viewer", clientAddr(r), strings.Join(changed, ", "))

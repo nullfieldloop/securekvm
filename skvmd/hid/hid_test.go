@@ -24,7 +24,7 @@ func fakeDevice(t *testing.T) (*Device, *os.File, *os.File) {
 	}
 	kr, kw := pipe()
 	mr, mw := pipe()
-	d := &Device{kbd: kw, mouse: mw}
+	d := &Device{kbd: kw, mouse: mw, rel: -1}
 	t.Cleanup(func() { d.Close(); kr.Close(); mr.Close() })
 	return d, kr, mr
 }
@@ -86,7 +86,7 @@ func TestDispatchValidation(t *testing.T) {
 	bad := [][]byte{
 		{}, {0x01}, {0x01, 1}, {0x01, 2, 0x04}, {0x01, 1, 0x03}, {0x01, 1, 0x66}, {0x01, 1, 0xe8},
 		{0x02, 0, 0, 0, 0, 0}, {0x02, 0x20, 0, 0, 0, 0, 0}, {0x02, 0, 0x00, 0x80, 0, 0, 0},
-		{0x03, 0}, {0x04}, {0x01, 1, 0x04, 0},
+		{0x03, 0}, {0x04}, {0x04, 0, 0, 0, 0, 0}, {0x04, 0x20, 0, 0, 0, 0, 0}, {0x05}, {0x01, 1, 0x04, 0},
 	}
 	for _, m := range bad {
 		if err := Dispatch(d, m); err == nil {
@@ -110,7 +110,7 @@ func TestDispatchValidation(t *testing.T) {
 
 func TestDescriptorsWellFormed(t *testing.T) {
 	// Every Collection (0xa1) must be closed (0xc0), walking short items.
-	for name, d := range map[string][]byte{"keyboard": KeyboardDesc, "mouse": MouseDesc} {
+	for name, d := range map[string][]byte{"keyboard": KeyboardDesc, "mouse": MouseDesc, "relative": RelativeDesc} {
 		depth := 0
 		for i := 0; i < len(d); {
 			tag := d[i]
@@ -200,7 +200,7 @@ func TestJiggle(t *testing.T) {
 	d, _, mr := fakeDevice(t)
 	jiggle := func(want bool, idle time.Duration) {
 		t.Helper()
-		if moved, err := d.Jiggle(idle); err != nil || moved != want {
+		if moved, err := d.Jiggle(idle, false); err != nil || moved != want {
 			t.Fatalf("moved %v, err %v; want %v", moved, err, want)
 		}
 	}

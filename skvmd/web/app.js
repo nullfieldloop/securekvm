@@ -38,7 +38,13 @@ function setStatus(text) { $('status').textContent = text; }
 function renderStatus() {
   const conn = pc ? pc.connectionState : 'closed';
   let kb = 'input: off';
-  if (input.ready()) kb = input.active ? 'keyboard and mouse: active' : touchScreen.matches ? 'keyboard and mouse: ready' : 'keyboard and mouse: click the screen';
+  // The relative mouse needs the browser's own pointer out of the way.
+  const free = input.relative && !input.locked() && !touchScreen.matches;
+  if (input.ready()) {
+    if (!input.active) kb = touchScreen.matches ? 'keyboard and mouse: ready' : 'keyboard and mouse: click the screen';
+    else kb = free ? 'keyboard: active, mouse: click the screen' : 'keyboard and mouse: active';
+    if (input.relative) kb += ' (relative mouse)';
+  }
   let snd = '';
   if (lastAudio === 'live') snd = $('screen').muted ? ' · sound: muted' : ' · sound: on';
   else if (lastAudio === 'no audio') snd = ' · sound: none from the computer';
@@ -48,7 +54,9 @@ function renderStatus() {
   btn.hidden = $('viewer').hidden || lastAudio === 'unavailable' || lastAudio === 'off';
   btn.textContent = $('screen').muted ? 'Sound off' : 'Sound on';
   btn.setAttribute('aria-pressed', String(!$('screen').muted));
-  $('hint').hidden = !input.ready() || input.active || touchScreen.matches;
+  $('hint').hidden = !input.ready() || (input.active && !free) || touchScreen.matches;
+  $('hint').textContent = input.relative
+    ? 'Click the screen to use keyboard and mouse. Esc gives the mouse back.' : 'Click the screen to use keyboard and mouse';
 }
 
 async function init() {

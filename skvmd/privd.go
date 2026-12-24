@@ -497,7 +497,19 @@ func privd(args []string) {
 			}
 			return nil, hid.DetachStorage()
 		},
-		"gadget.present": none(func() any { return hidReady && hid.StoragePresent() }),
+		// The relative mouse (skvmd/hid/relative.go): a fixed second function.
+		"gadget.relative": func(raw json.RawMessage) (any, error) {
+			var a onOff
+			if err := priv.Args(raw, &a); err != nil {
+				return nil, err
+			}
+			if !hidReady {
+				return nil, errors.New("the USB gadget is not available")
+			}
+			return nil, hid.SetRelative(a.On)
+		},
+		"gadget.relative.present": none(func() any { return hidReady && hid.RelativePresent() }),
+		"gadget.present":          none(func() any { return hidReady && hid.StoragePresent() }),
 
 		// Settings reset: from the web page only through confirm.request.
 		"settings.reset": func(json.RawMessage) (any, error) { return nil, confirm.ErrNeeded },

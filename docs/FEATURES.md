@@ -21,6 +21,10 @@ The settings named here are in the web page under Settings.
 - **Browser settings.** Scroll direction and speed, the local mouse pointer,
   and live figures for bitrate, frame rate, lost packets and delay. They are
   saved in the browser only.
+- **Relative mouse.** For a BIOS screen or a game whose pointer doesn't follow
+  yours. It is a choice per computer, off by default. Click the picture to use
+  the mouse and press Esc to get your own pointer back. While it is on for any
+  computer, all of them see a second mouse. It was not tested in a BIOS yet.
 - **Keep the computer awake.** After 50 seconds without input the pointer moves
   slightly and back. It is a choice per computer, off by default, and works for
   the selected computer only. It also stops the screen from locking.
