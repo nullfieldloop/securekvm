@@ -7,7 +7,14 @@ let lastVideo = '';
 let lastAudio = 'unavailable';
 const input = new RemoteInput($('screen'), $('entry'), renderStatus);
 
+// What was typed into the page and not sent: gone after a logout.
+function forgetTyped() {
+  window.clearPaste?.(); // paste.js
+  for (const f of document.querySelectorAll('input[type=password]:not(#password), #inst-key')) f.value = '';
+}
+
 function show(id) {
+  if (id === 'login') forgetTyped();
   if (id !== 'viewer') leaveFull(); // viewer.js
   for (const s of ['setup', 'login', 'updating', 'restarting', 'viewer', 'settings']) $(s).hidden = s !== id;
   const inApp = id === 'viewer' || id === 'settings';
