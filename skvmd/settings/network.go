@@ -32,6 +32,9 @@ const (
 	TrialTimeout = 120 * time.Second
 )
 
+// WiredInterface is the network interface with the device's address.
+const WiredInterface = netIface
+
 // Network is the IPv4 configuration of the wired interface.
 type Network struct {
 	Hostname string   `json:"hostname"`

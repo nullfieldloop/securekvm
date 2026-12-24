@@ -44,7 +44,7 @@ func TestUpdateIsKept(t *testing.T) {
 	}
 	want := Config{PortNames: []string{"NAS", "", "Büro <b>", ""}, Layout: "uk", Quality: "low",
 		Shortcuts: []Shortcut{{"Task view", []int{0xe3, 0x2b}}},
-		KeepAwake: []bool{false, true, false, false}, Relative: make([]bool, Ports)}
+		KeepAwake: []bool{false, true, false, false}, Relative: make([]bool, Ports), WakeMACs: make([]string, Ports)}
 	if !reflect.DeepEqual(s.Get(), want) {
 		t.Fatalf("got %+v", s.Get())
 	}
@@ -83,6 +83,7 @@ func TestUpdateRejects(t *testing.T) {
 		many,
 		`{"keep_awake":[true]}`, `{"keep_awake":[]}`,
 		`{"relative_mouse":[true]}`, `{"relative_mouse":[]}`,
+		`{"wake_macs":["02:00:5e:10:20:30"]}`, `{"wake_macs":["ff:ff:ff:ff:ff:ff","","",""]}`, `{"wake_macs":["x","","",""]}`,
 		`{"layout":"xx"}`, `{"layout":""}`, `{"quality":"ultra"}`,
 		`{"layout":"uk","quality":"ultra"}`, // one bad part: nothing is saved
 	} {
@@ -155,7 +156,7 @@ func TestQuality(t *testing.T) {
 	}
 }
 
-// A file from before keep_awake and relative_mouse were added keeps its settings.
+// A file from before keep_awake and the settings after it were added keeps its settings.
 func TestOlderFile(t *testing.T) {
 	dir := t.TempDir()
 	old := `{"port_names":["NAS","","",""],"shortcuts":[],"layout":"uk","quality":"best"}`
@@ -182,5 +183,19 @@ func TestRelative(t *testing.T) {
 	s = Open(dir, quiet)
 	if !s.AnyRelative() || s.Relative(1) || !s.Relative(2) || s.Relative(0) || s.Relative(5) {
 		t.Fatalf("%+v", s.Get())
+	}
+}
+
+func TestWakeMAC(t *testing.T) {
+	dir := t.TempDir()
+	got, err := Open(dir, quiet).Update(change(t, `{"wake_macs":[""," 02-00-5E-10-20-30","",""]}`))
+	if err != nil || !reflect.DeepEqual(got, []string{"wake-on-lan"}) {
+		t.Fatalf("%q, %v", got, err)
+	}
+	s := Open(dir, quiet)
+	for port, want := range map[int]string{0: "", 1: "", 2: "02:00:5e:10:20:30", 5: ""} {
+		if m := s.WakeMAC(port); m != want {
+			t.Errorf("port %d: %q", port, m)
+		}
 	}
 }

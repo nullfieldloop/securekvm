@@ -32,6 +32,7 @@ import (
 	"skvmd/stream"
 	"skvmd/viewer"
 	"skvmd/vmedia"
+	"skvmd/wol"
 )
 
 //go:embed web
@@ -121,6 +122,7 @@ func newServer(addr string, s *server) *http.Server {
 	// Port switch (RM4PE)
 	mux.HandleFunc("GET /api/switch", s.requireAuth(s.handleSwitch))
 	mux.HandleFunc("POST /api/switch", s.requireAuth(s.handleSetSwitch))
+	mux.HandleFunc("POST /api/wake", s.requireAuth(s.handleWake))
 
 	// Settings, grouped as on the settings page.
 	mux.HandleFunc("GET /api/settings", s.requireAuth(s.handleSettings))
@@ -839,6 +841,29 @@ func (s *server) handleSetSwitch(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit.Record("port_switched", clientAddr(r), fmt.Sprintf("port %d", req.Port))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "redetect": redetect})
+}
+
+// handleWake sends the Wake-on-LAN packets for the computer on a port. The
+// address always comes from the saved settings, never from the request.
+func (s *server) handleWake(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Port int `json:"port"`
+	}
+	if !readJSON(w, r, 1<<10, &req) {
+		return
+	}
+	mac := s.viewer.WakeMAC(req.Port)
+	if mac == "" {
+		writeErr(w, http.StatusBadRequest, "no MAC address is saved for this computer")
+		return
+	}
+	if err := wol.Send(r.Context(), settings.WiredInterface, mac); err != nil {
+		s.log.Printf("wake-on-lan: %v", err)
+		writeErr(w, http.StatusInternalServerError, "the wake signal could not be sent")
+		return
+	}
+	s.audit.Record("wake_on_lan", clientAddr(r), fmt.Sprintf("port %d, %s", req.Port, mac))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // ---- video: display mode (EDID) ----

@@ -2,8 +2,8 @@
 
 // Package viewer keeps the viewer's shared settings: names for the ports of
 // the switch, the owner's key combinations, the keyboard layout for pasted
-// text, the video quality, and which computers are kept awake or get a
-// relative mouse. They live in one file in skvmd's own state directory, so
+// text, the video quality, which computers are kept awake or get a
+// relative mouse, and the MAC addresses for Wake-on-LAN. They live in one file in skvmd's own state directory, so
 // the root helper is not involved, and a settings reset deletes them.
 package viewer
 
@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"skvmd/hid"
+	"skvmd/wol"
 )
 
 const (
@@ -45,6 +46,7 @@ type Config struct {
 	Quality   string     `json:"quality"`
 	KeepAwake []bool     `json:"keep_awake"` // one per port
 	Relative  []bool     `json:"relative_mouse"`
+	WakeMACs  []string   `json:"wake_macs"` // one per port, "" for none
 }
 
 // Quality is a choice of video bitrate, as a share of the service's own.
@@ -88,7 +90,7 @@ func findQuality(id string) (Quality, bool) {
 func Default() Config {
 	return Config{PortNames: make([]string, Ports), Shortcuts: []Shortcut{},
 		Layout: hid.DefaultLayout, Quality: DefaultQuality, KeepAwake: make([]bool, Ports),
-		Relative: make([]bool, Ports)}
+		Relative: make([]bool, Ports), WakeMACs: make([]string, Ports)}
 }
 
 func checkName(s string) error {
@@ -121,6 +123,14 @@ func (c Config) Validate() error {
 	}
 	if len(c.Relative) != Ports {
 		return fmt.Errorf("%d mouse settings are needed", Ports)
+	}
+	if len(c.WakeMACs) != Ports {
+		return fmt.Errorf("%d MAC addresses are needed", Ports)
+	}
+	for i, m := range c.WakeMACs {
+		if n, err := wol.ParseMAC(m); err != nil || n != m {
+			return fmt.Errorf("computer %d: %w", i+1, wol.ErrAddress)
+		}
 	}
 	if len(c.Shortcuts) > MaxShortcuts {
 		return fmt.Errorf("at most %d shortcuts", MaxShortcuts)
@@ -165,6 +175,7 @@ type Change struct {
 	Quality   *string     `json:"quality"`
 	KeepAwake *[]bool     `json:"keep_awake"`
 	Relative  *[]bool     `json:"relative_mouse"`
+	WakeMACs  *[]string   `json:"wake_macs"`
 }
 
 // Store is safe for concurrent use.
@@ -214,6 +225,7 @@ func (c Config) copy() Config {
 	c.PortNames = append([]string{}, c.PortNames...)
 	c.KeepAwake = append([]bool{}, c.KeepAwake...)
 	c.Relative = append([]bool{}, c.Relative...)
+	c.WakeMACs = append([]string{}, c.WakeMACs...)
 	sc := make([]Shortcut, len(c.Shortcuts))
 	for i, s := range c.Shortcuts {
 		sc[i] = Shortcut{Name: s.Name, Keys: append([]int{}, s.Keys...)}
@@ -248,6 +260,16 @@ func (s *Store) AnyRelative() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Contains(s.cfg.Relative, true)
+}
+
+// WakeMAC is the MAC address of the computer on port, "" if none is saved.
+func (s *Store) WakeMAC(port int) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if port < 1 || port > len(s.cfg.WakeMACs) {
+		return ""
+	}
+	return s.cfg.WakeMACs[port-1]
 }
 
 // Bitrate is the chosen quality's bitrate for a service bitrate of base.
@@ -288,6 +310,15 @@ func (s *Store) Update(ch Change) (changed []string, err error) {
 	if ch.Relative != nil {
 		c.Relative = *ch.Relative
 	}
+	if ch.WakeMACs != nil {
+		c.WakeMACs = nil
+		for _, m := range *ch.WakeMACs {
+			if n, err := wol.ParseMAC(m); err == nil {
+				m = n // else Validate refuses it
+			}
+			c.WakeMACs = append(c.WakeMACs, m)
+		}
+	}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -309,6 +340,9 @@ func (s *Store) Update(ch Change) (changed []string, err error) {
 	}
 	if !same(c.Relative, s.cfg.Relative) {
 		changed = append(changed, "relative mouse")
+	}
+	if !same(c.WakeMACs, s.cfg.WakeMACs) {
+		changed = append(changed, "wake-on-lan")
 	}
 	if len(changed) == 0 {
 		return nil, nil

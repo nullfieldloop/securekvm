@@ -28,6 +28,7 @@
   <button id="shot-btn" type="button" hidden>Screenshot</button>
   <button id="keys-btn" type="button" popovertarget="keys-menu" hidden>Keys</button>
   <button id="osk-btn" type="button" aria-pressed="false" hidden>Keyboard</button>
+  <button id="wake-btn" type="button" hidden>Wake</button>
   <button id="paste-btn" type="button" hidden>Paste text</button>
   <button id="media-btn" type="button" hidden>Virtual media</button>
   <button id="settings-btn" type="button" hidden>Settings</button>
@@ -180,6 +181,15 @@
             nobody is watching. This stops the screen from locking, so anyone at the computer can use it. It works only for
             the computer that is selected. Leave it off while someone uses that computer with its own mouse: the pointer
             would jump.</p>
+          <h2>Wake-on-LAN</h2>
+          <form id="wake-form">
+            <div id="wake-macs" class="form-grid"></div>
+            <div class="row"><button type="submit">Save addresses</button>
+              <span id="wake-msg" class="muted small" role="status"></span></div>
+          </form>
+          <p class="muted small">Save a computer's MAC address to get a Wake button above the screen while that computer is
+            selected. The computer has to be on the same network as the KVM, connected by cable, with Wake-on-LAN turned on in
+            its BIOS and system. The KVM can't tell whether it woke up: watch the picture.</p>
           <h2>Relative mouse</h2>
           <div id="relative-mouse" class="radios"></div>
           <span id="relative-mouse-msg" class="muted small" role="status"></span>
