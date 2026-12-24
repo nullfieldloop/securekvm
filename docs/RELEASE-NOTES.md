@@ -10,6 +10,8 @@ See [FEATURES.md](FEATURES.md).
   shortcuts, a UK layout for pasted text, four levels of video quality and
   scroll settings.
 - Devices also trust this fork's update signing root.
+- Small touchpad movements are added up instead of lost, and Firefox passes on
+  more keys in full screen.
 
 ### Building
 

@@ -29,6 +29,11 @@ const HID_USAGE = (() => {
 })();
 
 const MAX_ABS = 32767;
+// Scrolling: one wheel step for this many pixels, and the smallest event that
+// counts as a whole step of a mouse wheel (browsers send 53 to 120 pixels for
+// one). Touchpads send many smaller events, which are added up.
+const STEP_PX = 100;
+const NOTCH_PX = 50;
 
 class RemoteInput {
   constructor(video, onState) {
@@ -40,6 +45,7 @@ class RemoteInput {
     this.raf = 0;
     this.buttons = 0;
     this.wheel = 0;
+    this.swipe = 0; // touchpad pixels that don't make a whole step yet
     this.opts = { reverse: false, speed: 1, pointer: false }; // viewer.js
     this.x = 0;
     this.y = 0;
@@ -136,8 +142,23 @@ class RemoteInput {
   scroll(e) {
     if (!this.ready()) return;
     e.preventDefault();
-    if (e.deltaY !== 0) this.wheel += (e.deltaY > 0) === this.opts.reverse ? this.opts.speed : -this.opts.speed;
+    const steps = this.steps(e) * this.opts.speed;
+    if (!steps) return;
+    this.wheel += this.opts.reverse ? steps : -steps; // HID: down is negative
     this.schedule();
+  }
+
+  // Whole wheel steps in a wheel event, down positive.
+  steps(e) {
+    const dir = Math.sign(e.deltaY);
+    const size = Math.abs(e.deltaY);
+    if (e.deltaMode !== 0) { this.swipe = 0; return dir; } // lines or pages: a mouse wheel
+    if (size >= NOTCH_PX) { this.swipe = 0; return dir * Math.max(1, Math.round(size / 120)); }
+    if (dir && dir !== Math.sign(this.swipe)) this.swipe = 0; // turned round
+    this.swipe += e.deltaY;
+    const n = Math.trunc(this.swipe / STEP_PX);
+    this.swipe -= n * STEP_PX;
+    return n;
   }
 
   schedule() {

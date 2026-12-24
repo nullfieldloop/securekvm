@@ -9,7 +9,8 @@ The settings named here are in the web page under Settings.
 ## Screen and input
 
 - **Full screen.** In Chrome and Edge, key combinations such as Alt+Tab then
-  reach the computer you control. A browser extension can stop that.
+  reach the computer you control. A browser extension can stop that. Firefox
+  passes on Esc and some browser keys such as Ctrl+W, but not Alt+Tab.
 - **Screenshot.** Saves the picture on the computer you are viewing from.
 - **Names for the computers.** Shown on the switch buttons (Screen & input).
 - **Your own shortcuts.** Up to 30 key combinations, listed first in the Keys
