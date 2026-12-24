@@ -26,6 +26,7 @@ import (
 	"skvmd/auth"
 	"skvmd/certs"
 	"skvmd/enroll"
+	"skvmd/frontpin"
 	"skvmd/hid"
 	"skvmd/redirect"
 	"skvmd/settings"
@@ -985,17 +986,30 @@ func (s *server) handleSetScreen(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// handleSetScreenPIN sets or removes ("") the PIN for the front display. It
-// is never logged, and only privd keeps it, as a hash.
+// handleSetScreenPIN sets or removes ("") the PIN for the front display,
+// with the web password. The PIN is never logged, and only privd keeps it,
+// as a hash.
 func (s *server) handleSetScreenPIN(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		PIN *string `json:"pin"`
+		PIN         *string `json:"pin"`
+		WebPassword string  `json:"webPassword"`
+		Code        string  `json:"code"`
 	}
 	if !readJSON(w, r, 1<<10, &req) {
 		return
 	}
 	if req.PIN == nil {
 		writeErr(w, http.StatusBadRequest, "missing PIN")
+		return
+	}
+	if *req.PIN != "" { // before the authenticator code, which works only once
+		if err := frontpin.Validate(*req.PIN); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if err := s.auth.Verify(clientAddr(r), req.WebPassword, req.Code); err != nil {
+		s.credentialError(w, r, err, "front_pin")
 		return
 	}
 	if err := s.priv.SetScreenPIN(*req.PIN); err != nil {

@@ -312,7 +312,11 @@ $('screen-form').addEventListener('submit', async (e) => {
 });
 
 async function savePIN(pin, done) {
-  if (!await call('/api/settings/screen/pin', { pin }, $('pin-msg'))) return;
+  const res = await call('/api/settings/screen/pin',
+    { pin, webPassword: $('pin-pw').value, code: $('pin-code').value.trim() }, $('pin-msg'));
+  $('pin-pw').value = '';
+  $('pin-code').value = '';
+  if (!res) return;
   $('pin-form').reset();
   $('pin-msg').textContent = done;
   loadSettings();
@@ -327,6 +331,7 @@ $('pin-form').addEventListener('submit', (e) => {
   savePIN($('pin-new').value, 'PIN set.' + off);
 });
 $('pin-remove').addEventListener('click', () => {
+  if (!$('pin-pw').reportValidity() || !$('pin-code').reportValidity()) return;
   if (window.confirm('Remove the PIN? Anyone at the device can then switch computers.')) savePIN('', 'PIN removed.');
 });
 
@@ -619,7 +624,7 @@ function renderSecurity(s) {
   $('totp-off').hidden = s.totp;
   $('totp-on').hidden = !s.totp;
   for (const el of document.querySelectorAll('.totp-only')) el.hidden = !s.totp;
-  for (const id of ['pw-code', 'ssh-auth-code', 'root-code', 'reset-code']) $(id).required = s.totp;
+  for (const id of ['pw-code', 'ssh-auth-code', 'root-code', 'reset-code', 'pin-code']) $(id).required = s.totp;
 
   const ssh = s.ssh;
   kv($('ssh-info'), [

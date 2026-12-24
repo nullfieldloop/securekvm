@@ -519,7 +519,7 @@
             <h3 class="small">PIN for the front display</h3>
             <p class="muted small">With a PIN, a touch first asks for it, and again each time the four computers have
               closed. After five wrong tries in a row it waits, from one minute up to an hour. The PIN doesn't protect
-              the cables, the power or the reset button.</p>
+              the cables, the power or the reset button. Setting or removing it needs the web password.</p>
             <p id="pin-state" class="small"></p>
             <div class="form-grid">
               <label for="pin-new">New PIN (4 to 8 digits)</label>
@@ -527,6 +527,10 @@
                 autocomplete="off" required>
               <label for="pin-again">Again</label>
               <input type="password" id="pin-again" inputmode="numeric" maxlength="8" autocomplete="off" required>
+              <label for="pin-pw">Web password</label>
+              <input type="password" id="pin-pw" autocomplete="current-password" required>
+              <label for="pin-code" class="totp-only">Authenticator code</label>
+              <input id="pin-code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6">
             </div>
             <p class="row">
               <button type="submit">Set PIN</button>
