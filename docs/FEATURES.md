@@ -59,6 +59,8 @@ The settings named here are in the web page under Settings.
   restart. The PIN doesn't protect the cables, the power or the reset button.
 - **Changing the PIN.** Needs the web password, and a code if two-factor login
   is on.
+- **Mixed digits.** The number pad can use a new order each time, so marks on
+  the screen don't give the PIN away.
 
 ## System
 

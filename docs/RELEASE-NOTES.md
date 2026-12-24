@@ -25,6 +25,7 @@ See [FEATURES.md](FEATURES.md).
 - GL-RM4PE: an optional PIN for the front display. Setting it needs the web
   password.
 - Pastes and key combinations are refused while the computer is changed.
+- GL-RM4PE: the PIN's digits can get a new order each time.
 
 ### Building
 

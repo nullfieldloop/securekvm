@@ -222,8 +222,9 @@ func fitName(name string, w int) (font.Face, string) {
 }
 
 // Keypad is the page to enter the PIN: dots for the digits so far on the
-// left, the keys on the right. pressed is the key under a finger, 0 for none.
-func Keypad(digits int, wrong bool, pressed byte) *image.RGBA {
+// left, the keys on the right, with the
+// digits in the given order. pressed is the key under a finger, 0 for none.
+func Keypad(order string, digits int, wrong bool, pressed byte) *image.RGBA {
 	img := page()
 	left := image.Rect(0, 0, keyX, Height)
 	if wrong {
@@ -237,8 +238,9 @@ func Keypad(digits int, wrong bool, pressed byte) *image.RGBA {
 		r := image.Rect(0, 0, dot, dot).Add(image.Pt(x+i*step, 96))
 		draw.Draw(img, r, image.NewUniform(fg), image.Point{}, draw.Src)
 	}
-	for row := range keys {
-		for col, k := range keys[row] {
+	for row := range keyRows {
+		for col := range keyCols {
+			k := keyIn(order, row, col)
 			r := image.Rect(0, 0, keyW, keyH).Add(image.Pt(keyX+col*keyStep, keyY+row*keyRow))
 			fill, text := color.RGBA{44, 48, 58, 255}, fg
 			if k == pressed {
