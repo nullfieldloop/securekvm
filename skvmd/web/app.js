@@ -8,6 +8,7 @@ let lastAudio = 'unavailable';
 const input = new RemoteInput($('screen'), renderStatus);
 
 function show(id) {
+  if (id !== 'viewer' && document.fullscreenElement) document.exitFullscreen();
   for (const s of ['setup', 'login', 'updating', 'viewer', 'settings']) $(s).hidden = s !== id;
   const inApp = id === 'viewer' || id === 'settings';
   $('logout').hidden = !inApp;
@@ -15,6 +16,8 @@ function show(id) {
   $('media-btn').hidden = id !== 'viewer';
   $('paste-btn').hidden = id !== 'viewer';
   $('keys-btn').hidden = id !== 'viewer';
+  $('shot-btn').hidden = id !== 'viewer';
+  $('full-btn').hidden = id !== 'viewer' || !document.fullscreenEnabled;
   $('settings-close').hidden = id !== 'settings';
   if (id !== 'viewer') $('sound-btn').hidden = true;
   if (id !== 'viewer') $('ports').hidden = true;
@@ -35,7 +38,8 @@ function renderStatus() {
   let snd = '';
   if (lastAudio === 'live') snd = $('screen').muted ? ' · sound: muted' : ' · sound: on';
   else if (lastAudio === 'no audio') snd = ' · sound: none from the computer';
-  setStatus(`video: ${lastVideo || '…'}${snd} · connection: ${conn} · ${kb}`);
+  const fig = figures ? ` · ${figures}` : ''; // viewer.js
+  setStatus(`video: ${lastVideo || '…'}${fig}${snd} · connection: ${conn} · ${kb}`);
   const btn = $('sound-btn');
   btn.hidden = $('viewer').hidden || lastAudio === 'unavailable' || lastAudio === 'off';
   btn.textContent = $('screen').muted ? 'Sound off' : 'Sound on';
@@ -162,6 +166,7 @@ function stopViewer() {
 async function startViewer() {
   stopViewer();
   show('viewer');
+  loadViewer(); // viewer.js
   setStatus('connecting…');
   const conn = new RTCPeerConnection();
   pc = conn;
@@ -209,6 +214,7 @@ async function pollStatus() {
   renderStatus();
   window.renderSwitch?.(s.switch); // switch.js
   window.switchProgress?.(s.video);
+  updateFigures().catch(() => {}); // viewer.js
 }
 
 // Settings live in settings.js.
@@ -222,4 +228,5 @@ $('sound-btn').addEventListener('click', () => {
 });
 $('media-btn').addEventListener('click', () => { location.hash = '#settings/media'; });
 
-init().catch((e) => setStatus('error: ' + e));
+// Once every script has run: they use each other's functions.
+document.addEventListener('DOMContentLoaded', () => init().catch((e) => setStatus('error: ' + e)));

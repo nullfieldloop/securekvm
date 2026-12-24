@@ -3,7 +3,7 @@
 // pc, startViewer and stopViewer from app.js. All text from the device is
 // inserted with textContent, never as HTML.
 
-const SECTIONS = ['video', 'media', 'network', 'time', 'security', 'audit', 'system', 'about'];
+const SECTIONS = ['video', 'viewer', 'media', 'network', 'time', 'security', 'audit', 'system', 'about'];
 let current = null; // last GET /api/settings
 let netTimer = null;
 
@@ -112,6 +112,7 @@ async function openSettings() {
   $('setup-banner').hidden = !(sessionStorage.getItem('skvm-setup') && sec === 'network');
   await loadSettings();
   if (sec === 'audit') await loadAudit();
+  if (sec === 'viewer') await loadViewer(); // viewer.js
   if (sec === 'media') await loadMedia();
   if (sec === 'about') await loadAbout();
 }

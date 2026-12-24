@@ -1,0 +1,250 @@
+'use strict';
+// Viewer settings and tools: port names, the owner's key combinations, the
+// layout for pasted text and the video quality are saved on the device
+// (GET/POST /api/viewer); scrolling, the pointer and the live figures are
+// saved in this browser. Also full screen and screenshots. Uses $, api,
+// input, pc and renderStatus from app.js, call from settings.js. Names are
+// inserted with textContent, never as HTML.
+
+let viewerCfg = null; // the last GET /api/viewer
+let figures = ''; // shown in the status line (app.js)
+
+async function loadViewer() {
+  const r = await api('/api/viewer');
+  if (!r.ok) return;
+  viewerCfg = await r.json();
+  renderViewer();
+}
+
+// "NAS", or "computer 2" for a port without a name.
+function portName(port) {
+  return viewerCfg?.settings.port_names[port - 1] || `computer ${port}`;
+}
+
+async function saveViewer(change, msgEl, done) {
+  const data = await call('/api/viewer', change, msgEl);
+  if (!data) return false;
+  viewerCfg.settings = data.settings;
+  renderViewer();
+  msgEl.textContent = done;
+  return true;
+}
+
+function renderViewer() {
+  const s = viewerCfg.settings;
+  window.renderShortcuts?.(s.shortcuts); // keys.js
+  window.renderLayouts?.(viewerCfg.layouts, s.layout); // paste.js
+  window.renamePorts?.(); // switch.js
+
+  fillChoices($('viewer-quality'), viewerCfg.qualities, (q) => `${q.name} (${q.mbps} Mbit/s)`, s.quality);
+  fillChoices($('viewer-layout'), viewerCfg.layouts, (l) => l.name, s.layout);
+  s.port_names.forEach((n, i) => { $(`port-name-${i + 1}`).value = n; });
+
+  const body = $('shortcut-table').tBodies[0];
+  body.replaceChildren(...s.shortcuts.map((k, i) => {
+    const tr = document.createElement('tr');
+    for (const text of [k.name, k.keys.map(keyLabel).join('+')]) {
+      const td = document.createElement('td');
+      td.textContent = text;
+      tr.append(td);
+    }
+    const td = document.createElement('td');
+    td.className = 'actions';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'secondary';
+    del.textContent = 'Remove';
+    del.setAttribute('aria-label', `Remove ${k.name}`);
+    del.addEventListener('click', () => saveViewer(
+      { shortcuts: viewerCfg.settings.shortcuts.filter((_, j) => j !== i) }, $('shortcut-msg'), 'Removed.'));
+    td.append(del);
+    tr.append(td);
+    return tr;
+  }));
+  $('shortcut-table').hidden = !s.shortcuts.length;
+  $('shortcut-add').disabled = s.shortcuts.length >= viewerCfg.max_shortcuts;
+}
+
+function fillChoices(sel, list, label, value) {
+  sel.replaceChildren(...list.map((c) => {
+    const o = document.createElement('option');
+    o.value = c.id;
+    o.textContent = label(c);
+    return o;
+  }));
+  sel.value = value;
+}
+
+// ---- keys for the owner's combinations ----
+
+const MOD_KEYS = [['Ctrl', 0xe0], ['Shift', 0xe1], ['Alt', 0xe2], ['Windows', 0xe3]];
+const PLAIN_KEYS = (() => {
+  const out = [];
+  for (let i = 0; i < 26; i++) out.push([String.fromCharCode(65 + i), 0x04 + i]);
+  for (let i = 1; i <= 10; i++) out.push([String(i % 10), 0x1d + i]);
+  for (let i = 1; i <= 12; i++) out.push([`F${i}`, 0x39 + i]);
+  return out.concat([
+    ['Enter', 0x28], ['Esc', 0x29], ['Backspace', 0x2a], ['Tab', 0x2b], ['Space', 0x2c],
+    ['Insert', 0x49], ['Delete', 0x4c], ['Home', 0x4a], ['End', 0x4d], ['Page Up', 0x4b], ['Page Down', 0x4e],
+    ['Left', 0x50], ['Right', 0x4f], ['Up', 0x52], ['Down', 0x51],
+    ['Print Screen', 0x46], ['Scroll Lock', 0x47], ['Pause', 0x48], ['Num Lock', 0x53], ['Caps Lock', 0x39], ['Menu', 0x65],
+  ]);
+})();
+
+function keyLabel(usage) {
+  const k = MOD_KEYS.concat(PLAIN_KEYS).find(([, u]) => u === usage);
+  return k ? k[0] : `key ${usage}`;
+}
+
+for (const [name, usage] of MOD_KEYS) {
+  const l = document.createElement('label');
+  l.className = 'check';
+  const c = document.createElement('input');
+  c.type = 'checkbox';
+  c.value = usage;
+  l.append(c, ' ' + name);
+  $('shortcut-mods').append(l);
+}
+for (const [name, usage] of [['(no other key)', ''], ...PLAIN_KEYS]) {
+  const o = document.createElement('option');
+  o.value = usage;
+  o.textContent = name;
+  $('shortcut-key').append(o);
+}
+
+$('shortcut-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const boxes = [...$('shortcut-mods').querySelectorAll('input')];
+  const keys = boxes.filter((c) => c.checked).map((c) => Number(c.value));
+  if ($('shortcut-key').value) keys.push(Number($('shortcut-key').value));
+  if (!keys.length) { $('shortcut-msg').textContent = 'Choose at least one key.'; return; }
+  const shortcuts = viewerCfg.settings.shortcuts.concat({ name: $('shortcut-name').value, keys });
+  if (!await saveViewer({ shortcuts }, $('shortcut-msg'), 'Added. It is at the top of the Keys menu.')) return;
+  $('shortcut-form').reset();
+});
+
+$('viewer-quality').addEventListener('change', async (e) => {
+  if (!await saveViewer({ quality: e.target.value }, $('viewer-quality-msg'), 'Saved. The picture restarts.')) {
+    e.target.value = viewerCfg.settings.quality;
+  }
+});
+
+$('viewer-layout').addEventListener('change', async (e) => {
+  if (!await saveViewer({ layout: e.target.value }, $('viewer-layout-msg'), 'Saved.')) {
+    e.target.value = viewerCfg.settings.layout;
+  }
+});
+
+$('port-names-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  saveViewer({ port_names: [1, 2, 3, 4].map((n) => $(`port-name-${n}`).value) }, $('port-names-msg'), 'Saved.');
+});
+
+// ---- settings of this browser ----
+
+const LOCAL_KEY = 'skvm-viewer';
+const local = { reverse: false, speed: 1, pointer: false, figures: false };
+try {
+  const saved = JSON.parse(localStorage.getItem(LOCAL_KEY)) || {};
+  for (const k of ['reverse', 'pointer', 'figures']) local[k] = saved[k] === true;
+  if (Number.isInteger(saved.speed) && saved.speed >= 1 && saved.speed <= 5) local.speed = saved.speed;
+} catch { /* storage is off or damaged: the defaults */ }
+
+function applyLocal() {
+  input.setOptions(local);
+  $('local-reverse').checked = local.reverse;
+  $('local-speed').value = local.speed;
+  $('local-speed-out').textContent = local.speed === 1 ? 'normal' : `${local.speed} times`;
+  $('local-pointer').checked = local.pointer;
+  $('local-figures').checked = local.figures;
+  if (!local.figures) figures = '';
+}
+
+for (const [id, read] of [
+  ['local-reverse', (el) => { local.reverse = el.checked; }],
+  ['local-speed', (el) => { local.speed = Number(el.value); }],
+  ['local-pointer', (el) => { local.pointer = el.checked; }],
+  ['local-figures', (el) => { local.figures = el.checked; }],
+]) {
+  $(id).addEventListener('input', (e) => {
+    read(e.target);
+    applyLocal();
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(local)); } catch { /* kept until the page closes */ }
+  });
+}
+applyLocal();
+
+// ---- live figures ----
+
+let lastStats = null; // { conn, time, bytes, lost, received }
+
+// Called with every status poll (app.js). The browser's own figures: the
+// device does nothing for them.
+async function updateFigures() {
+  const conn = pc;
+  if (!local.figures || !conn) { figures = ''; lastStats = null; return; }
+  let video = null, pair = null;
+  for (const s of (await conn.getStats()).values()) {
+    if (s.type === 'inbound-rtp' && s.kind === 'video') video = s;
+    if (s.type === 'candidate-pair' && s.state === 'succeeded' && (s.nominated || !pair)) pair = s;
+  }
+  if (!video || pc !== conn) return;
+  const now = { conn, time: video.timestamp, bytes: video.bytesReceived, lost: video.packetsLost, received: video.packetsReceived };
+  const prev = lastStats;
+  lastStats = now;
+  if (!prev || prev.conn !== conn || now.time <= prev.time) return;
+  const mbit = ((now.bytes - prev.bytes) * 8) / ((now.time - prev.time) * 1000);
+  const lost = Math.max(0, now.lost - prev.lost);
+  const all = lost + Math.max(0, now.received - prev.received);
+  const parts = [`${mbit.toFixed(1)} Mbit/s`, `${Math.round(video.framesPerSecond || 0)} frames/s`,
+    `${all ? ((100 * lost) / all).toFixed(1) : '0.0'}% lost`];
+  if (pair?.currentRoundTripTime !== undefined) parts.push(`${Math.round(pair.currentRoundTripTime * 1000)} ms`);
+  figures = parts.join(', ');
+  renderStatus();
+}
+
+// ---- full screen ----
+
+$('full-btn').hidden = !document.fullscreenEnabled;
+$('full-btn').addEventListener('click', async () => {
+  try {
+    await $('viewer').requestFullscreen({ navigationUI: 'hide' });
+  } catch (e) {
+    setStatus(`full screen is not available: ${e.message}`);
+    return;
+  }
+  $('screen').focus();
+  // Chrome and Edge: Esc, Alt+Tab and the Windows key go to the page too.
+  // Holding Esc leaves full screen.
+  try { await navigator.keyboard?.lock?.(); } catch { /* the browser keeps those keys */ }
+});
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) return;
+  navigator.keyboard?.unlock?.();
+  input.releaseAll(); // the keys that left full screen
+});
+
+// ---- screenshot ----
+
+function fileStamp(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+$('shot-btn').addEventListener('click', () => {
+  const v = $('screen');
+  if (!v.videoWidth || v.readyState < 2) { setStatus('there is no picture to save'); return; }
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth;
+  c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  const port = lastSwitch?.present ? portName(lastSwitch.port).replace(/[^\p{L}\p{N}_-]+/gu, '-') + '-' : '';
+  c.toBlob((blob) => {
+    if (!blob) { setStatus("the picture couldn't be saved"); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `kvm-${port}${fileStamp(new Date())}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }, 'image/png');
+});

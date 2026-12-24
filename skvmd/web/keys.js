@@ -43,7 +43,10 @@
   const menu = $('keys-menu');
   const msg = $('keys-msg');
   const groups = $('keys-groups');
-  for (const [title, combos] of GROUPS) {
+  const own = document.createElement('div');
+  groups.append(own);
+
+  function addGroup(box, title, combos) {
     const h = document.createElement('h3');
     h.textContent = title;
     const row = document.createElement('div');
@@ -55,8 +58,15 @@
       b.addEventListener('click', () => send(b, keys));
       row.append(b);
     }
-    groups.append(h, row);
+    box.append(h, row);
   }
+  for (const [title, combos] of GROUPS) addGroup(groups, title, combos);
+
+  // The owner's combinations, above the built-in ones (viewer.js).
+  window.renderShortcuts = (list) => {
+    own.replaceChildren();
+    if (list.length) addGroup(own, 'Your shortcuts', list.map((s) => [s.name, s.keys]));
+  };
 
   async function send(btn, keys) {
     msg.textContent = '';

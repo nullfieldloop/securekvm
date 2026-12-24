@@ -88,6 +88,7 @@ type Hub struct {
 	apiAddrs string
 
 	wantIDR atomic.Bool
+	reopen  atomic.Bool
 	status  atomic.Value // string
 
 	// Optional keyboard/mouse input from the "hid" data channel.
@@ -236,6 +237,10 @@ func (h *Hub) emit(event, addr, detail string) {
 		h.event(event, addr, detail)
 	}
 }
+
+// Reopen makes a running pipeline close and open its video source again, for
+// a setting that is read when it opens (the bitrate).
+func (h *Hub) Reopen() { h.reopen.Store(true) }
 
 // Status is a short human-readable pipeline state.
 func (h *Hub) Status() string { return h.status.Load().(string) }
@@ -572,6 +577,7 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 			return
 		default:
 		}
+		h.reopen.Store(false) // before open reads the settings: a later change isn't lost
 		src, err := h.open()
 		if err != nil {
 			h.status.Store("video error: " + err.Error())
@@ -594,6 +600,11 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 				h.status.Store("idle")
 				return
 			default:
+			}
+			if h.reopen.Swap(false) {
+				h.log.Print("video: settings changed, reopening the capture")
+				src.Close()
+				break
 			}
 			force := h.wantIDR.Swap(false)
 			au, _, ok, err := src.Next(time.Second, force)

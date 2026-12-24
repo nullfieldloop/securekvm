@@ -159,3 +159,12 @@ select { padding: .45rem .6rem; font: inherit; border: 1px solid color-mix(in sr
   #screen-dim td.actions { margin-left: auto; text-align: right; }
   #screen-dim td.actions button { margin: 0; }
 }
+#viewer:fullscreen video:focus { outline: none; }
+.ports button { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.scroll-speed { margin-top: 1rem; }
+.scroll-speed label { margin: 0; color: var(--fg); }
+.scroll-speed input { width: 12rem; padding: 0; }
+.paste-layout { display: inline-flex; align-items: center; gap: .4rem; }
+.paste-layout label { margin: 0; }
+#shortcut-mods label.check { margin: 0; }
+#shortcut-form { margin-top: .75rem; }

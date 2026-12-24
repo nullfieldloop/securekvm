@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"skvmd/redirect"
 	"skvmd/settings"
 	"skvmd/stream"
+	"skvmd/viewer"
 	"skvmd/vmedia"
 )
 
@@ -53,6 +55,8 @@ type server struct {
 	inputMode func() string
 	legal     *about.Legal
 	typer     *hid.Typer // nil without a USB keyboard
+	viewer    *viewer.Store
+	bitrate   int // the video bitrate at 1080p60 that the qualities scale
 	// firmwareMu: one firmware upload or install at a time
 	firmwareMu sync.Mutex
 }
@@ -107,6 +111,10 @@ func newServer(addr string, s *server) *http.Server {
 	mux.HandleFunc("DELETE /api/media/files/{name}", s.requireAuth(s.handleMediaDelete))
 	mux.HandleFunc("POST /api/media/attach", s.requireAuth(s.handleMediaAttach))
 	mux.HandleFunc("POST /api/media/detach", s.requireAuth(s.handleMediaDetach))
+
+	// Viewer settings: port names, shortcuts, layout, quality
+	mux.HandleFunc("GET /api/viewer", s.requireAuth(s.handleViewer))
+	mux.HandleFunc("POST /api/viewer", s.requireAuth(s.handleSetViewer))
 
 	// Port switch (RM4PE)
 	mux.HandleFunc("GET /api/switch", s.requireAuth(s.handleSwitch))
@@ -751,6 +759,45 @@ func (s *server) handleSetLED(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// ---- viewer settings ----
+
+// handleViewer returns the viewer settings and the choices for them.
+func (s *server) handleViewer(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"settings":      s.viewer.Get(),
+		"layouts":       hid.Layouts(),
+		"qualities":     viewer.Qualities(s.bitrate),
+		"max_shortcuts": viewer.MaxShortcuts,
+	})
+}
+
+// handleSetViewer saves the parts it is sent. The audit log records which
+// parts changed, not the names or key combinations.
+func (s *server) handleSetViewer(w http.ResponseWriter, r *http.Request) {
+	var req viewer.Change
+	if !readJSON(w, r, 32<<10, &req) {
+		return
+	}
+	changed, err := s.viewer.Update(req)
+	var se *viewer.SaveError
+	switch {
+	case errors.As(err, &se):
+		s.log.Print(err)
+		writeErr(w, http.StatusInternalServerError, "the settings could not be saved")
+		return
+	case err != nil:
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(changed) > 0 {
+		s.audit.Record("settings_viewer", clientAddr(r), strings.Join(changed, ", "))
+	}
+	if slices.Contains(changed, "quality") {
+		s.hub.Reopen()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"settings": s.viewer.Get()})
+}
+
 // ---- port switch (RM4PE) ----
 
 func (s *server) handleSwitch(w http.ResponseWriter, r *http.Request) {
@@ -1122,14 +1169,18 @@ func (s *server) handleType(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Text string `json:"text"`
-		Slow bool   `json:"slow"`
+		Text   string `json:"text"`
+		Layout string `json:"layout"` // "" for the saved one
+		Slow   bool   `json:"slow"`
 	}
 	if !readJSON(w, r, 8*hid.MaxTypeLen+1024, &req) {
 		return
 	}
+	if req.Layout == "" {
+		req.Layout = s.viewer.Get().Layout
+	}
 	addr := clientAddr(r)
-	total, err := s.typer.Start(req.Text, req.Slow, func(st hid.TypeStatus) {
+	total, err := s.typer.Start(req.Text, req.Layout, req.Slow, func(st hid.TypeStatus) {
 		switch {
 		case st.Cancelled:
 			s.audit.Record("paste_cancelled", addr, fmt.Sprintf("after %d of %d characters", st.Done, st.Total))

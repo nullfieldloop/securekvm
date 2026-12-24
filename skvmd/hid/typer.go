@@ -6,15 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
-// Typing pasted text: the device types it as keystrokes on a US keyboard
-// layout, paced on the device so network delays cannot drop or reorder keys.
+// Typing pasted text: the device types it as keystrokes of a keyboard layout
+// (layouts.go), paced on the device so network delays cannot drop or reorder
+// keys.
 
 // MaxTypeLen is the most characters one paste may type.
 const MaxTypeLen = 20000
@@ -23,47 +23,18 @@ const modShift = 0x02 // left shift in the report's modifier byte
 
 type stroke struct{ mods, usage byte }
 
-// usKeys maps the characters a US layout types to key strokes.
-var usKeys = func() map[rune]stroke {
-	m := map[rune]stroke{
-		' ': {0, 0x2c}, '\n': {0, 0x28}, '\t': {0, 0x2b},
-	}
-	for i := 0; i < 26; i++ {
-		m['a'+rune(i)] = stroke{0, 0x04 + byte(i)}
-		m['A'+rune(i)] = stroke{modShift, 0x04 + byte(i)}
-	}
-	for i, c := range "1234567890" {
-		m[c] = stroke{0, 0x1e + byte(i)}
-	}
-	for i, c := range "!@#$%^&*()" {
-		m[c] = stroke{modShift, 0x1e + byte(i)}
-	}
-	for _, k := range []struct {
-		plain, shifted rune
-		usage          byte
-	}{
-		{'-', '_', 0x2d}, {'=', '+', 0x2e}, {'[', '{', 0x2f}, {']', '}', 0x30},
-		{'\\', '|', 0x31}, {';', ':', 0x33}, {'\'', '"', 0x34}, {'`', '~', 0x35},
-		{',', '<', 0x36}, {'.', '>', 0x37}, {'/', '?', 0x38},
-	} {
-		m[k.plain] = stroke{0, k.usage}
-		m[k.shifted] = stroke{modShift, k.usage}
-	}
-	return m
-}()
-
 // NormalizeText turns CRLF and lone CR into LF.
 func NormalizeText(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
-// Unsupported lists the distinct characters in s that cannot be typed, in
-// order of first appearance.
-func Unsupported(s string) []string {
+// unsupported lists the distinct characters in s that the layout cannot
+// type, in order of first appearance.
+func (l layout) unsupported(s string) []string {
 	seen := map[rune]bool{}
 	var out []string
 	for _, r := range s {
-		if _, ok := usKeys[r]; !ok && !seen[r] {
+		if _, ok := l.keys[r]; !ok && !seen[r] {
 			seen[r] = true
 			out = append(out, describeRune(r))
 		}
@@ -124,9 +95,9 @@ func (d *Device) sendReport(mods byte, keys []byte) error {
 	}
 }
 
-// typeText types text (already checked with Unsupported), calling progress
+// typeText types text (already checked with unsupported), calling progress
 // after each character.
-func typeText(ctx context.Context, d *Device, text string, delay time.Duration, progress func(int)) error {
+func typeText(ctx context.Context, d *Device, l layout, text string, delay time.Duration, progress func(int)) error {
 	n := 0
 	pause := func() error {
 		select {
@@ -137,7 +108,7 @@ func typeText(ctx context.Context, d *Device, text string, delay time.Duration, 
 		}
 	}
 	for _, r := range text {
-		st, ok := usKeys[r]
+		st, ok := l.keys[r]
 		if !ok {
 			return fmt.Errorf("cannot type %s", describeRune(r))
 		}
@@ -188,18 +159,29 @@ type TypeStatus struct {
 var ErrBusy = errors.New("the keyboard is busy typing")
 
 // UnsupportedError lists characters that cannot be typed.
-type UnsupportedError struct{ Chars []string }
+type UnsupportedError struct {
+	Chars  []string
+	Layout string // its name
+}
 
 func (e *UnsupportedError) Error() string {
-	return "these characters can't be typed on a US keyboard layout: " + strings.Join(e.Chars, " ")
+	return "these characters can't be typed on the " + e.Layout + " keyboard layout: " + strings.Join(e.Chars, " ")
 }
 
 // NewTyper types on dev.
 func NewTyper(dev *Device) *Typer { return &Typer{dev: dev} }
 
-// Start checks text and begins typing it in the background. done is called
-// once typing ends (finished, cancelled or failed).
-func (t *Typer) Start(text string, slow bool, done func(TypeStatus)) (total int, err error) {
+// ErrLayout is returned for a layout that doesn't exist.
+var ErrLayout = errors.New("unknown keyboard layout")
+
+// Start checks text and begins typing it in the background on the given
+// layout ("" for the default). done is called once typing ends (finished,
+// cancelled or failed).
+func (t *Typer) Start(text, layoutID string, slow bool, done func(TypeStatus)) (total int, err error) {
+	l, ok := findLayout(layoutID)
+	if !ok {
+		return 0, ErrLayout
+	}
 	text = NormalizeText(text)
 	total = len([]rune(text))
 	switch {
@@ -208,11 +190,11 @@ func (t *Typer) Start(text string, slow bool, done func(TypeStatus)) (total int,
 	case total > MaxTypeLen:
 		return 0, fmt.Errorf("text is too long: %d characters (at most %d)", total, MaxTypeLen)
 	}
-	if u := Unsupported(text); len(u) > 0 {
+	if u := l.unsupported(text); len(u) > 0 {
 		if len(u) > 12 {
 			u = append(u[:12], "…")
 		}
-		return 0, &UnsupportedError{Chars: u}
+		return 0, &UnsupportedError{Chars: u, Layout: l.name}
 	}
 	t.mu.Lock()
 	if t.st.Active || t.combo {
@@ -230,7 +212,7 @@ func (t *Typer) Start(text string, slow bool, done func(TypeStatus)) (total int,
 	}
 	go func() {
 		t.dev.ReleaseAll() // nothing held down from live input
-		err := typeText(ctx, t.dev, text, delay, func(n int) {
+		err := typeText(ctx, t.dev, l, text, delay, func(n int) {
 			t.mu.Lock()
 			t.st.Done = n
 			t.mu.Unlock()
@@ -364,14 +346,4 @@ func (t *Typer) Status() TypeStatus {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.st
-}
-
-// supportedChars lists every character the US layout types (for tests).
-func supportedChars() []rune {
-	out := make([]rune, 0, len(usKeys))
-	for r := range usKeys {
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out
 }

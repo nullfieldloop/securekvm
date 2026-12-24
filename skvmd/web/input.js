@@ -40,6 +40,7 @@ class RemoteInput {
     this.raf = 0;
     this.buttons = 0;
     this.wheel = 0;
+    this.opts = { reverse: false, speed: 1, pointer: false }; // viewer.js
     this.x = 0;
     this.y = 0;
 
@@ -64,6 +65,11 @@ class RemoteInput {
     chan.onopen = () => this.onState();
     // Ignore a stale channel closing after a reconnect replaced it.
     chan.onclose = () => { if (this.chan === chan) { this.chan = null; this.setLocalCursor(false); this.onState(); } };
+  }
+
+  setOptions(o) {
+    this.opts = { reverse: o.reverse, speed: o.speed, pointer: o.pointer };
+    if (o.pointer) this.setLocalCursor(false);
   }
 
   ready() { return this.chan && this.chan.readyState === 'open'; }
@@ -114,8 +120,9 @@ class RemoteInput {
 
   // Over the picture, only the managed computer's own pointer is shown: the
   // local one is hidden while it drives the remote one, and comes back over
-  // the black bars or when input is not connected.
-  setLocalCursor(hidden) { this.video.classList.toggle('remote-cursor', hidden); }
+  // the black bars or when input is not connected. With the pointer option it
+  // always stays visible.
+  setLocalCursor(hidden) { this.video.classList.toggle('remote-cursor', hidden && !this.opts.pointer); }
 
   pointer(e) {
     if (!this.ready()) { this.setLocalCursor(false); return; }
@@ -129,7 +136,7 @@ class RemoteInput {
   scroll(e) {
     if (!this.ready()) return;
     e.preventDefault();
-    if (e.deltaY !== 0) this.wheel += e.deltaY > 0 ? -1 : 1;
+    if (e.deltaY !== 0) this.wheel += (e.deltaY > 0) === this.opts.reverse ? this.opts.speed : -this.opts.speed;
     this.schedule();
   }
 
