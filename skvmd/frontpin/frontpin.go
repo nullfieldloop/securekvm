@@ -166,24 +166,25 @@ func (p *Store) Check(pin string) (ok bool, wrong int) {
 		return false, p.s.Wrong
 	}
 	p.s.Wrong++
-	p.save()
+	if err := write(p.path, p.s); err != nil {
+		// A try that can't be counted would be free after a restart.
+		p.log.Printf("front display PIN: %v (no PIN is accepted)", err)
+		p.until = p.now().Add(waitAfter(p.s.Wrong))
+		return false, p.s.Wrong
+	}
 	if p.s.Hash == "" || bcrypt.CompareHashAndPassword([]byte(p.s.Hash), []byte(pin)) != nil {
 		p.until = p.now().Add(waitAfter(p.s.Wrong))
 		return false, p.s.Wrong
 	}
 	p.s.Wrong = 0
-	p.save()
-	return true, 0
-}
-
-// save keeps the count. If that fails it still counts until a restart.
-func (p *Store) save() {
 	if err := write(p.path, p.s); err != nil {
 		p.log.Printf("front display PIN: %v", err)
 	}
+	return true, 0
 }
 
-// write replaces the file in one step.
+// write replaces the file in one step, and returns once a power cut can't
+// bring the old one back.
 func write(path string, s saved) error {
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -204,5 +205,14 @@ func write(path string, s saved) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	// The new name is only on the disk once the folder is.
+	d, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }

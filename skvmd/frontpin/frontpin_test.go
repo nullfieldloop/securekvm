@@ -126,6 +126,23 @@ func TestCutPower(t *testing.T) {
 	}
 }
 
+func TestCannotCount(t *testing.T) {
+	// A try that can't be saved isn't made, not even with the right PIN.
+	dir := filepath.Join(t.TempDir(), "data")
+	os.Mkdir(dir, 0o700)
+	path := filepath.Join(dir, "front-pin.json")
+	p := Open(path, quiet)
+	p.Set("2580")
+	os.Rename(dir, dir+"-gone")
+	if ok, _ := p.Check("2580"); ok {
+		t.Fatal("accepted without counting")
+	}
+	os.Rename(dir+"-gone", dir)
+	if ok, _ := p.Check("2580"); !ok {
+		t.Fatal("not accepted once it can be saved again")
+	}
+}
+
 func TestDamaged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "front-pin.json")
 	for _, b := range []string{"", "{", `{"hash":""}`, `{"hash":"x"}`, "null", `{"wrong":3}`} {
