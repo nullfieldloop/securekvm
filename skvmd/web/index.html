@@ -575,6 +575,9 @@
     <div id="stage">
       <video id="screen" autoplay muted playsinline></video>
       <p id="hint" class="hint" hidden>Click the screen to use keyboard and mouse</p>
+      <!-- takes what the phone's own keyboard types; at the top, so the page needn't scroll to it -->
+      <textarea id="entry" class="entry" tabindex="-1" aria-label="Type on the managed computer" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+      <p id="entry-note" class="hint" role="status" hidden></p>
       <div id="touch-mark" class="touch-mark" hidden></div>
       <button type="button" id="zoom-reset" class="zoom-reset" aria-label="Show the whole picture" hidden></button>
     </div>

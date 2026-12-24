@@ -174,7 +174,7 @@ select { padding: .45rem .6rem; font: inherit; border: 1px solid color-mix(in sr
 }
 #viewer:fullscreen video:focus { outline: none; }
 .full-bar { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: flex; gap: .4rem; padding: .35rem .5rem; border-radius: 0 0 8px 8px; background: rgba(0,0,0,.8); }
-.full-bar button { margin: 0; padding: .3rem .75rem; font-size: .9rem; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.35); }
+.full-bar button { margin: 0; white-space: nowrap; padding: .3rem .75rem; font-size: .9rem; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.35); }
 .full-bar button:hover { border-color: #fff; }
 .ports button { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
 .scroll-speed { margin-top: 1rem; }
@@ -205,3 +205,7 @@ select { padding: .45rem .6rem; font: inherit; border: 1px solid color-mix(in sr
 }
 #keep-awake { flex-wrap: wrap; gap: .4rem 1.25rem; }
 #keep-awake label.check { margin: 0; }
+.entry { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; font-size: 16px; /* smaller makes Safari zoom in */ }
+/* the part of the page the phone's keyboard covers (osk.js) */
+#viewer { padding-bottom: var(--covered, 0px); }
+@media (max-height: 500px) { body.typing > header { display: none; } }

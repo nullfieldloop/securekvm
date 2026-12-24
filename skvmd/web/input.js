@@ -36,8 +36,10 @@ const STEP_PX = 100;
 const NOTCH_PX = 50;
 
 class RemoteInput {
-  constructor(video, onState) {
+  constructor(video, entry, onState) {
     this.video = video;
+    this.entry = entry; // has the focus while the phone's keyboard is open (osk.js)
+    this.typing = false;
     this.onState = onState;
     this.chan = null;
     this.active = false;
@@ -53,13 +55,17 @@ class RemoteInput {
 
     video.tabIndex = 0;
     video.addEventListener('focus', () => this.setActive(true));
-    video.addEventListener('blur', () => this.setActive(false));
+    entry.addEventListener('focus', () => this.setActive(true));
+    // Between the two the remote screen stays active.
+    for (const el of [video, entry]) {
+      el.addEventListener('blur', (e) => { if (![video, entry].includes(e.relatedTarget)) this.setActive(false); });
+    }
     video.addEventListener('keydown', (e) => this.key(e, true));
     video.addEventListener('keyup', (e) => this.key(e, false));
     // Touch has its own handling (touch.js); a pen works like a mouse.
     const mouse = (f) => (e) => { if (e.pointerType !== 'touch') f(e); };
     video.addEventListener('pointermove', mouse((e) => this.pointer(e)));
-    video.addEventListener('pointerdown', mouse((e) => { video.focus(); video.setPointerCapture(e.pointerId); this.pointer(e); e.preventDefault(); }));
+    video.addEventListener('pointerdown', mouse((e) => { this.focus(); video.setPointerCapture(e.pointerId); this.pointer(e); e.preventDefault(); }));
     video.addEventListener('pointerup', mouse((e) => this.pointer(e)));
     video.addEventListener('pointerleave', () => this.setLocalCursor(false));
     video.addEventListener('wheel', (e) => this.scroll(e), { passive: false });
@@ -80,6 +86,9 @@ class RemoteInput {
     this.opts = { reverse: o.reverse, speed: o.speed, pointer: o.pointer };
     if (o.pointer) this.setLocalCursor(false);
   }
+
+  // Gives the remote screen the keyboard, without closing the phone's one.
+  focus() { (this.typing ? this.entry : this.video).focus({ preventScroll: true }); }
 
   ready() { return this.chan && this.chan.readyState === 'open'; }
 

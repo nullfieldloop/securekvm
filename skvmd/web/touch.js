@@ -37,7 +37,7 @@ class TouchControl {
     video.addEventListener('pointercancel', touch(this.cancel));
     // Safari: no magnifier, callout or page zoom on the picture.
     for (const t of ['touchstart', 'gesturestart']) video.addEventListener(t, (e) => e.preventDefault(), { passive: false });
-    reset.addEventListener('click', () => { this.setView(1, 0, 0); video.focus(); });
+    reset.addEventListener('click', () => { this.setView(1, 0, 0); input.focus(); });
     new ResizeObserver(() => this.setView(this.zoom, this.tx, this.ty)).observe(this.stage);
     video.addEventListener('resize', () => this.setView(this.zoom, this.tx, this.ty));
   }
@@ -45,7 +45,7 @@ class TouchControl {
   // ---- fingers ----
 
   down(e) {
-    this.video.focus({ preventScroll: true });
+    this.input.focus();
     const t = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
     this.touches.set(e.pointerId, t);
     if (this.touches.size === 1) {
