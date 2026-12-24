@@ -415,9 +415,9 @@ async function saveDisplayMode(port, sel, flash) {
     const res = await call('/api/settings/display', { port, mode }, $('display-msg'));
     if (!res) { sel.value = sel.dataset.saved; return; }
     sel.dataset.saved = mode;
-    $('display-msg').textContent = res.redetect
+    said($('display-msg'), res.redetect
       ? 'Saved. The computer is detecting the new display mode; its picture returns in a few seconds.'
-      : (flash ? 'Saved; the HDMI bridge already had it.' : `Saved. Computer ${port} gets it when you switch to it.`);
+      : (flash ? 'Saved; the HDMI bridge already had it.' : `Saved. Computer ${port} gets it when you switch to it.`));
   } finally {
     for (const s of $('display-modes').querySelectorAll('select')) s.disabled = false;
   }
@@ -599,7 +599,8 @@ function renderTime(t) {
 
 async function saveNTP(servers) {
   if (!await call('/api/settings/ntp', { servers }, $('ntp-msg'))) return;
-  $('ntp-msg').textContent = servers.length ? 'Saved; time sync restarted with your servers.' : 'Back to the defaults.';
+  said($('ntp-msg'), servers.length ? 'Saved. Time sync restarted with your servers.' : 'Back to the defaults.',
+    servers.length ? 'Using custom servers.' : 'Using the defaults.');
   loadSettings();
 }
 
@@ -699,13 +700,13 @@ $('csr-create').addEventListener('click', async () => {
 $('csr-cancel').addEventListener('click', async () => {
   if (await call('/api/settings/tls/request/cancel', {}, $('csr-msg'))) {
     $('csr-out').hidden = true;
-    $('csr-msg').textContent = 'Pending request discarded.';
+    said($('csr-msg'), 'Pending request discarded.');
     loadSettings();
   }
 });
 $('csr-copy').addEventListener('click', async () => {
   await navigator.clipboard.writeText($('csr-pem').value);
-  $('csr-msg').textContent = 'Copied.';
+  said($('csr-msg'), 'Copied.');
 });
 $('csr-download').addEventListener('click', () => {
   const a = document.createElement('a');
@@ -846,7 +847,7 @@ $('key-dlg-form').addEventListener('submit', async (e) => {
   keyRemoval = null;
   $('key-dlg').close();
   tr.remove();
-  $('ssh-keys-msg').textContent = `Removed ${k.comment || k.fingerprint}.`;
+  said($('ssh-keys-msg'), `Removed ${k.comment || k.fingerprint}.`);
   loadSettings();
 });
 $('ssh-keys-save').addEventListener('click', addKeys);

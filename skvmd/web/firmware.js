@@ -148,7 +148,7 @@ $('fw-cancel').addEventListener('click', () => { if (fwXHR) fwXHR.abort(); });
 $('fw-discard').addEventListener('click', async () => {
   if (await call('/api/settings/firmware/discard', {}, $('fw-msg'))) {
     fwReady(null);
-    $('fw-msg').textContent = 'Discarded.';
+    said($('fw-msg'), 'Discarded.');
   }
 });
 $('fw-install').addEventListener('click', () => {
