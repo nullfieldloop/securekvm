@@ -1,18 +1,28 @@
 :root { color-scheme: light dark; --bg: #f4f5f7; --fg: #1d2330; --muted: #5b6473; --card: #fff; --accent: #2f5bd3; --err: #b3261e; }
 @media (prefers-color-scheme: dark) { :root { --bg: #111418; --fg: #e6e9ee; --muted: #9aa3b2; --card: #1b2027; --accent: #7aa2ff; --err: #ff8a80; } }
 * { box-sizing: border-box; }
+html { -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
-body { display: flex; flex-direction: column; }
+body { display: flex; flex-direction: column; height: 100dvh; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem 1rem; border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); }
 .brand { font-weight: 600; white-space: nowrap; }
 header button, .ports { flex-shrink: 0; white-space: nowrap; }
+.tools { display: contents; }
 /* The buttons on one row (wrapping on narrow screens), the status on its own row below. */
 .status { color: var(--muted); font-size: .85rem; order: 10; flex: 1 1 100%; min-width: 0; }
 .status:empty { display: none; }
-@media (max-width: 720px) {
-  header { gap: .5rem .6rem; }
-  header button { padding: .4rem .75rem; }
+/* Small screens: one row of buttons that scrolls sideways, and one line of status. */
+@media (max-width: 720px), (max-height: 500px) {
+  header { display: block; padding: .35rem .6rem; }
+  header .brand, .ports > span { display: none; }
+  .tools { display: flex; align-items: center; gap: .4rem; overflow-x: auto; scrollbar-width: none; }
+  header button { padding: .35rem .7rem; }
+  .ports { order: -2; }
+  #osk-btn { order: -1; }
+  header button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .status { display: block; margin-top: .2rem; font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+body.fill > header { display: none; }
 main { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
 section { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 #setup-form, #setup-closed, #login form, #updating-box { max-width: 26rem; padding: 2rem; background: var(--card); border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.15); height: auto; display: block; }
@@ -23,7 +33,8 @@ button { margin-top: 1rem; padding: .5rem 1rem; font: inherit; border: 0; border
 header button { margin: 0; background: transparent; color: var(--fg); border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent); }
 .error { color: var(--err); min-height: 1.2em; margin: .75rem 0 0; }
 pre { background: color-mix(in srgb, var(--fg) 8%, transparent); padding: .5rem .75rem; border-radius: 6px; }
-#viewer { background: #000; position: relative; }
+#viewer { background: #000; position: relative; flex-direction: column; align-items: stretch; justify-content: flex-start; }
+#stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .switching { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; background: rgba(0,0,0,.8); color: #fff; text-align: center; pointer-events: none; }
 .switching p { margin: 0; font-size: 1.1rem; }
 .switching .small { font-size: .85rem; color: #c9ced8; }
@@ -34,6 +45,8 @@ pre { background: color-mix(in srgb, var(--fg) 8%, transparent); padding: .5rem 
 video.remote-cursor { cursor: none; }
 video:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 video { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; background: #000; }
+#screen { display: block; touch-action: none; transform-origin: 0 0; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+#screen.zoomed { outline: none; }
 [hidden] { display: none !important; }
 
 #settings { align-items: flex-start; overflow: auto; }
@@ -171,3 +184,24 @@ select { padding: .45rem .6rem; font: inherit; border: 1px solid color-mix(in sr
 .paste-layout label { margin: 0; }
 #shortcut-mods label.check { margin: 0; }
 #shortcut-form { margin-top: .75rem; }
+#osk-btn[aria-pressed="true"], #full-osk[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.full-tab { position: absolute; top: 0; left: 50%; transform: translateX(-50%); margin: 0; padding: 0 1.4rem .2rem; border-radius: 0 0 8px 8px; background: rgba(0,0,0,.55); color: #fff; font-size: .9rem; border: 1px solid rgba(255,255,255,.25); border-top: 0; }
+.zoom-reset { position: absolute; right: .5rem; bottom: .5rem; margin: 0; padding: .3rem .7rem; font-size: .85rem; background: rgba(0,0,0,.65); color: #fff; border: 1px solid rgba(255,255,255,.35); }
+.touch-mark { position: absolute; width: 5rem; height: 5rem; margin: -2.5rem 0 0 -2.5rem; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,.6), inset 0 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
+/* on-screen keyboard */
+.osk { --key: 2.75rem; display: flex; flex-direction: column; gap: .3rem; padding: .35rem .25rem calc(.35rem + env(safe-area-inset-bottom)); background: #1b2027; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.osk-row { display: flex; gap: .25rem; }
+.osk-row > * { flex: 1 1 0; min-width: 0; }
+.osk button { position: relative; margin: 0; padding: 0; height: var(--key); font-size: 1.15rem; background: #46505f; color: #fff; border-radius: 5px; overflow: hidden; touch-action: none; }
+.osk button.osk-side { background: #303846; font-size: .8rem; }
+.osk button.down { background: #8492a8; }
+.osk button[aria-pressed="true"] { background: #fff; color: #1b2027; }
+.osk button.locked { box-shadow: inset 0 -.3rem 0 #2f5bd3; }
+.osk.full button[data-shifted]::before { content: attr(data-shifted); position: absolute; top: .1rem; left: .35rem; font-size: .7rem; color: #c9ced8; }
+@media (max-height: 500px) {
+  .osk { --key: 1.75rem; gap: .2rem; padding-top: .2rem; padding-bottom: calc(.2rem + env(safe-area-inset-bottom)); }
+  .osk button { font-size: .95rem; }
+  .osk button.osk-side { font-size: .7rem; }
+}
+#keep-awake { flex-wrap: wrap; gap: .4rem 1.25rem; }
+#keep-awake label.check { margin: 0; }

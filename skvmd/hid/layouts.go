@@ -23,6 +23,9 @@ type Layout struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Chars string `json:"chars"` // every character it can type
+	// Keys has what each key types, for the labels of the on-screen
+	// keyboard: plain, with Shift and with AltGr ("" for nothing).
+	Keys map[int][3]string `json:"keys"`
 }
 
 type keyPair struct {
@@ -109,7 +112,27 @@ func ValidLayout(id string) bool {
 func Layouts() []Layout {
 	out := make([]Layout, 0, len(layouts))
 	for _, l := range layouts {
-		out = append(out, Layout{ID: l.id, Name: l.name, Chars: string(l.chars())})
+		out = append(out, Layout{ID: l.id, Name: l.name, Chars: string(l.chars()), Keys: l.labels()})
+	}
+	return out
+}
+
+func (l layout) labels() map[int][3]string {
+	out := map[int][3]string{}
+	for r, st := range l.keys {
+		if r <= ' ' {
+			continue // Space, Enter and Tab have names, not characters
+		}
+		k := out[int(st.usage)]
+		switch st.mods {
+		case 0:
+			k[0] = string(r)
+		case modShift:
+			k[1] = string(r)
+		case modAltGr:
+			k[2] = string(r)
+		}
+		out[int(st.usage)] = k
 	}
 	return out
 }

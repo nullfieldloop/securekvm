@@ -152,6 +152,7 @@ type Device struct {
 	keys    []byte // pressed non-modifier usages, max 6, in press order
 	buttons byte
 	x, y    uint16
+	last    time.Time // the last input, or the last Jiggle
 }
 
 // Open finds the keyboard and mouse nodes. The gadget creates hidg0 for the
@@ -161,7 +162,9 @@ func Open() (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Device{kbd: k, mouse: m}, nil
+	// Until the first movement the pointer counts as centred: in a corner it
+	// could set off the computer's corner actions.
+	return &Device{kbd: k, mouse: m, x: MaxAbs / 2, y: MaxAbs / 2, last: time.Now()}, nil
 }
 
 func openNodes() (int, int, error) {
@@ -232,6 +235,28 @@ func write(fd int, b []byte) error {
 	return err
 }
 
+// changeWait is how long a report that changes a key or button waits for the
+// host to take the one before it.
+const changeWait = 20 * time.Millisecond
+
+// writeChange sends a report that must not get lost if the host is reading.
+// f_hid holds one report at a time, and a press and its release can arrive
+// together over a network: a lost release would leave the key or button down.
+func writeChange(fd int, b []byte) error {
+	if fd < 0 {
+		return nil
+	}
+	for deadline := time.Now().Add(changeWait); ; time.Sleep(time.Millisecond) {
+		_, err := syscall.Write(fd, b)
+		if !errors.Is(err, syscall.EAGAIN) || time.Now().After(deadline) {
+			if errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.ESHUTDOWN) {
+				return nil // not reading: dropped, as in write
+			}
+			return err
+		}
+	}
+}
+
 // KeyboardReport builds the 8-byte boot keyboard report.
 func KeyboardReport(mods byte, keys []byte) []byte {
 	r := make([]byte, 8)
@@ -249,6 +274,7 @@ func MouseReport(buttons byte, x, y uint16, wheel int8) []byte {
 func (d *Device) Key(usage byte, down bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.last = time.Now()
 	switch {
 	case usage >= 0xe0 && usage <= 0xe7:
 		bit := byte(1) << (usage - 0xe0)
@@ -270,7 +296,7 @@ func (d *Device) Key(usage byte, down bool) error {
 	default:
 		return fmt.Errorf("unsupported key usage 0x%02x", usage)
 	}
-	return write(d.kbd, KeyboardReport(d.mods, d.keys))
+	return writeChange(d.kbd, KeyboardReport(d.mods, d.keys))
 }
 
 // Pointer moves the pointer to (x, y) in 0..MaxAbs with the given buttons
@@ -284,8 +310,44 @@ func (d *Device) Pointer(buttons byte, x, y uint16, wheel int8) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.last = time.Now()
+	send := write
+	if buttons&0x1f != d.buttons {
+		send = writeChange
+	}
 	d.buttons, d.x, d.y = buttons&0x1f, x, y
-	return write(d.mouse, MouseReport(d.buttons, x, y, wheel))
+	return send(d.mouse, MouseReport(d.buttons, x, y, wheel))
+}
+
+const (
+	jiggleStep  = 40 // about 2 pixels of a 1920 pixel wide screen
+	jigglePause = 50 * time.Millisecond
+)
+
+// Jiggle moves the pointer a little and back, so the managed computer sees
+// activity and stays awake. It does nothing if there was input within idle,
+// or while a key or button is held.
+func (d *Device) Jiggle(idle time.Duration) (moved bool, err error) {
+	d.mu.Lock()
+	if time.Since(d.last) < idle || d.mods != 0 || len(d.keys) > 0 || d.buttons != 0 {
+		d.mu.Unlock()
+		return false, nil
+	}
+	x := d.x + jiggleStep
+	if x > MaxAbs {
+		x = d.x - jiggleStep
+	}
+	d.last = time.Now()
+	err = write(d.mouse, MouseReport(0, x, d.y, 0))
+	d.mu.Unlock()
+	if err != nil {
+		return false, err
+	}
+	time.Sleep(jigglePause)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	// Input that came in meanwhile set its own position, which this repeats.
+	return true, writeChange(d.mouse, MouseReport(d.buttons, d.x, d.y, 0))
 }
 
 // ReleaseAll releases every key and button (on disconnect or focus loss), so
@@ -294,8 +356,8 @@ func (d *Device) ReleaseAll() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.mods, d.keys, d.buttons = 0, nil, 0
-	_ = write(d.kbd, KeyboardReport(0, nil))
-	_ = write(d.mouse, MouseReport(0, d.x, d.y, 0))
+	_ = writeChange(d.kbd, KeyboardReport(0, nil))
+	_ = writeChange(d.mouse, MouseReport(0, d.x, d.y, 0))
 }
 
 // Close closes the device nodes.

@@ -6,12 +6,14 @@
 <title>SecureKVM</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/input.js" defer></script>
+<script src="/touch.js" defer></script>
 <script src="/app.js" defer></script>
 <script src="/settings.js" defer></script>
 <script src="/media.js" defer></script>
 <script src="/firmware.js" defer></script>
 <script src="/paste.js" defer></script>
 <script src="/keys.js" defer></script>
+<script src="/osk.js" defer></script>
 <script src="/switch.js" defer></script>
 <script src="/viewer.js" defer></script>
 </head>
@@ -19,16 +21,19 @@
 <header>
   <span class="brand">SecureKVM</span>
   <span id="status" class="status" aria-live="polite"></span>
+  <div class="tools">
   <span id="ports" class="ports" role="group" aria-label="Computer" hidden></span>
   <button id="sound-btn" type="button" aria-pressed="false" hidden>Sound off</button>
   <button id="full-btn" type="button" hidden>Full screen</button>
   <button id="shot-btn" type="button" hidden>Screenshot</button>
   <button id="keys-btn" type="button" popovertarget="keys-menu" hidden>Keys</button>
+  <button id="osk-btn" type="button" aria-pressed="false" hidden>Keyboard</button>
   <button id="paste-btn" type="button" hidden>Paste text</button>
   <button id="media-btn" type="button" hidden>Virtual media</button>
   <button id="settings-btn" type="button" hidden>Settings</button>
   <button id="settings-close" type="button" hidden>Back to screen</button>
   <button id="logout" type="button" hidden>Log out</button>
+  </div>
 </header>
 
 <main>
@@ -168,14 +173,21 @@
             <div class="row"><button type="submit">Save names</button>
               <span id="port-names-msg" class="muted small" role="status"></span></div>
           </form>
-          <h2>Pasted text</h2>
+          <h2>Keep the computer awake</h2>
+          <div id="keep-awake" class="radios"></div>
+          <span id="keep-awake-msg" class="muted small" role="status"></span>
+          <p class="muted small">After 50 seconds without input, the KVM moves the mouse pointer slightly and back, also when
+            nobody is watching. This stops the screen from locking, so anyone at the computer can use it. It works only for
+            the computer that is selected. Leave it off while someone uses that computer with its own mouse: the pointer
+            would jump.</p>
+          <h2>Keyboard layout</h2>
           <div class="inline-form">
-            <label for="viewer-layout">Keyboard layout</label>
+            <label for="viewer-layout">Layout</label>
             <select id="viewer-layout"></select>
             <span id="viewer-layout-msg" class="muted small" role="status"></span>
           </div>
-          <p class="muted small">Choose the layout that is set on the computer you control. You can change it for one text in the
-            Paste text window.</p>
+          <p class="muted small">Choose the layout that is set on the computer you control. Pasted text and the on-screen keyboard
+            use it. You can change it for one text in the Paste text window.</p>
           <h2>Your shortcuts</h2>
           <table id="shortcut-table" hidden><thead><tr><th>Name</th><th>Keys</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table>
           <form id="shortcut-form">
@@ -196,6 +208,7 @@
             <input type="range" id="local-speed" min="1" max="5" step="1">
             <output id="local-speed-out" for="local-speed"></output>
           </div>
+          <label class="check"><input type="checkbox" id="local-touchpad"> By touch, use the picture like a touchpad: a finger moves the pointer from where it is</label>
           <label class="check"><input type="checkbox" id="local-pointer"> Keep this computer's mouse pointer visible over the picture</label>
           <label class="check"><input type="checkbox" id="local-figures"> Show bitrate, frame rate, lost packets and delay above the picture</label>
         </div>
@@ -559,10 +572,18 @@
   </section>
 
   <section id="viewer" hidden>
-    <video id="screen" autoplay muted playsinline></video>
-    <p id="hint" class="hint" hidden>Click the screen to use keyboard and mouse</p>
+    <div id="stage">
+      <video id="screen" autoplay muted playsinline></video>
+      <p id="hint" class="hint" hidden>Click the screen to use keyboard and mouse</p>
+      <div id="touch-mark" class="touch-mark" hidden></div>
+      <button type="button" id="zoom-reset" class="zoom-reset" aria-label="Show the whole picture" hidden></button>
+    </div>
+    <div id="osk" class="osk" role="group" aria-label="On-screen keyboard" hidden></div>
+    <!-- opens the bar by touch, where no pointer can rest at the edge -->
+    <button type="button" id="full-tab" class="full-tab" aria-label="Show the menu" hidden>▾</button>
     <div id="full-bar" class="full-bar" hidden>
       <button type="button" id="full-keys" popovertarget="keys-menu">Keys</button>
+      <button type="button" id="full-osk" aria-pressed="false">Keyboard</button>
       <button type="button" id="full-exit">Exit full screen</button>
     </div>
     <!-- in here because browsers block clicks outside the full-screen element -->

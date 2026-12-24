@@ -1,7 +1,7 @@
 'use strict';
 // Key combinations the viewer's browser or computer would otherwise keep:
 // the device presses and releases them (POST /api/keys, skvmd/hid/typer.go).
-// Uses $ and api() from app.js.
+// Uses $ and api() from app.js, isFull() from viewer.js.
 (() => {
   const CTRL = 0xe0, SHIFT = 0xe1, ALT = 0xe2, META = 0xe3;
   const F = (n) => 0x39 + n; // F1 = 0x3a
@@ -91,14 +91,14 @@
 
   // Closed without sending, in full screen: back to the managed computer.
   menu.addEventListener('toggle', (e) => {
-    if (e.newState === 'closed' && document.fullscreenElement) $('screen').focus();
+    if (e.newState === 'closed' && isFull()) $('screen').focus();
   });
 
   // Open below the Keys button that is shown, kept on screen.
   menu.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
     msg.textContent = '';
-    const r = $(document.fullscreenElement ? 'full-keys' : 'keys-btn').getBoundingClientRect();
+    const r = $(isFull() ? 'full-keys' : 'keys-btn').getBoundingClientRect();
     const w = Math.min(24 * 16, window.innerWidth - 32);
     menu.style.position = 'fixed';
     menu.style.top = `${r.bottom + 6}px`;

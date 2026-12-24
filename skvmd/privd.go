@@ -163,7 +163,12 @@ func privd(args []string) {
 			if err := exec.Command("/sbin/reboot").Run(); err != nil {
 				logger.Printf("restart: %v", err)
 				release()
+				return
 			}
+			// Hold the lock until the device is down: a file nothing uses any
+			// more is closed by the garbage collector.
+			time.Sleep(5 * time.Minute)
+			release() // still up, so the restart didn't happen
 		}()
 		return nil
 	}

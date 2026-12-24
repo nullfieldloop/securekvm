@@ -36,11 +36,15 @@ func TestUpdateIsKept(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, []string{"port names", "layout"}) {
 		t.Fatalf("changed %q, err %v", got, err)
 	}
-	if _, err := s.Update(change(t, `{"shortcuts":[{"name":"Task view","keys":[227,43]}],"quality":"low"}`)); err != nil {
+	if _, err := s.Update(change(t, `{"shortcuts":[{"name":"Task view","keys":[227,43]}],"quality":"low","keep_awake":[false,true,false,false]}`)); err != nil {
 		t.Fatal(err)
 	}
+	if s.KeepAwake(1) || !s.KeepAwake(2) || s.KeepAwake(0) || s.KeepAwake(5) {
+		t.Fatal("KeepAwake")
+	}
 	want := Config{PortNames: []string{"NAS", "", "Büro <b>", ""}, Layout: "uk", Quality: "low",
-		Shortcuts: []Shortcut{{"Task view", []int{0xe3, 0x2b}}}}
+		Shortcuts: []Shortcut{{"Task view", []int{0xe3, 0x2b}}},
+		KeepAwake: []bool{false, true, false, false}}
 	if !reflect.DeepEqual(s.Get(), want) {
 		t.Fatalf("got %+v", s.Get())
 	}
@@ -77,6 +81,7 @@ func TestUpdateRejects(t *testing.T) {
 		`{"shortcuts":[{"name":"x","keys":[102]}]}`,
 		`{"shortcuts":[{"name":"x","keys":[4]},{"name":"x","keys":[5]}]}`,
 		many,
+		`{"keep_awake":[true]}`, `{"keep_awake":[]}`,
 		`{"layout":"xx"}`, `{"layout":""}`, `{"quality":"ultra"}`,
 		`{"layout":"uk","quality":"ultra"}`, // one bad part: nothing is saved
 	} {
@@ -146,5 +151,19 @@ func TestQuality(t *testing.T) {
 		if got := float64(s.Bitrate(base)) / 1e6; got < q.Mbps-0.05 || got > q.Mbps+0.05 {
 			t.Errorf("%s: %v Mbit/s", q.ID, got)
 		}
+	}
+}
+
+// The file of the version before keep_awake was added keeps its settings.
+func TestOlderFile(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"port_names":["NAS","","",""],"shortcuts":[],"layout":"uk","quality":"best"}`
+	if err := os.WriteFile(filepath.Join(dir, "viewer.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := Default()
+	want.PortNames[0], want.Layout, want.Quality = "NAS", "uk", "best"
+	if got := Open(dir, quiet).Get(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
 	}
 }
