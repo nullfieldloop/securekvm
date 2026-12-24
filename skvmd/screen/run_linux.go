@@ -308,11 +308,11 @@ func (s *Screen) run(d panel) {
 			sw, _ = settings.Switch()
 			if moving.port != 0 && sw.Port == moving.port { // done: show it
 				moving = pick{}
-				pk.open, pk.until = true, time.Now().Add(pickDone)
+				pk.result(time.Now(), s.pin.Enabled())
 			} else if moving.port != 0 && time.Since(moving.at) > pickGiveUp {
 				s.log.Printf("front display: computer %d was chosen but not switched to", moving.port)
 				moving = pick{}
-				pk.open, pk.until = true, time.Now().Add(pickDone)
+				pk.result(time.Now(), s.pin.Enabled())
 			}
 		}
 		var locked time.Duration
@@ -410,8 +410,11 @@ func (s *Screen) run(d panel) {
 					pk, kp = picker{last: t.at}, keypad{last: t.at}
 					continue
 				}
-				if !pk.open && s.pin.Enabled() {
+				if (!pk.open || pk.show) && s.pin.Enabled() {
 					before := kp
+					if pk.show {
+						pk.close()
+					}
 					if s.pin.Wait() > 0 {
 						// Nothing to type now; a touch shows how long.
 						kp = keypad{open: true, until: t.at.Add(keypadTime), last: t.at}
@@ -454,10 +457,7 @@ func (s *Screen) unlock(kp *keypad) bool {
 	return false
 }
 
-const (
-	pickDone   = 2 * time.Second  // the picker stays to show the new choice
-	pickGiveUp = 10 * time.Second // a switch takes a second or two
-)
+const pickGiveUp = 10 * time.Second // a switch takes a second or two
 
 type backlight struct {
 	path string

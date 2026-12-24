@@ -176,3 +176,17 @@ func TestWaitPick(t *testing.T) {
 		t.Errorf("the newer call got %d", p)
 	}
 }
+
+// After a switch the picker only shows the choice if there is a PIN.
+func TestResult(t *testing.T) {
+	var p picker
+	for _, pin := range []bool{true, false} {
+		p.result(t0, pin)
+		if !p.open || p.show != pin {
+			t.Errorf("pin %v: %+v", pin, p)
+		}
+		if p.expire(t0.Add(pickDone)); p.open || p.show {
+			t.Errorf("pin %v: still there: %+v", pin, p)
+		}
+	}
+}
