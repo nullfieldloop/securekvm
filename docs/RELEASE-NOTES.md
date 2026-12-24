@@ -30,6 +30,7 @@ See [FEATURES.md](FEATURES.md).
 - The paste box can be moved and no longer blocks the page. Two new settings
   for the times of the front display.
 - Messages that something worked go away by themselves.
+- The last picture is covered when the selected computer sends none.
 
 ### Building
 

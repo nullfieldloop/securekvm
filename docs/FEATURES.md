@@ -11,7 +11,8 @@ The settings named here are in the web page under Settings.
 - **Full screen.** In Chrome and Edge, key combinations such as Alt+Tab then
   reach the computer you control. A browser extension can stop that. Firefox
   passes on Esc and some browser keys such as Ctrl+W, but not Alt+Tab.
-- **Screenshot.** Saves the picture on the computer you are viewing from.
+- **Screenshot.** Saves the picture on the computer you are viewing from. It
+  saves nothing while there is no picture.
 - **Names for the computers.** Shown on the switch buttons (Screen & input).
 - **Your own shortcuts.** Up to 30 key combinations, listed first in the Keys
   menu (Screen & input).
@@ -68,6 +69,11 @@ The settings named here are in the web page under Settings.
   the screen don't give the PIN away.
 - **Times.** You can set how long the computers stay on the display, and how
   soon the PIN is needed again.
+
+## Switching
+
+- **No old picture.** If the selected computer sends no picture, the page says
+  why. It no longer shows the last picture of the computer before.
 
 ## System
 

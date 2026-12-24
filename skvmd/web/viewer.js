@@ -351,6 +351,53 @@ function fullChanged() {
 }
 document.addEventListener('fullscreenchange', fullChanged);
 
+// ---- no picture ----
+
+// Without a signal the KVM sends no video, and the browser keeps showing the
+// last picture, which can be another computer's. A cover hides it until the
+// browser has drawn a new one.
+let freshPicture = false, watchingPicture = false;
+
+function coverPicture(on, text = '', sub = '') {
+  for (const [id, t] of [['no-picture-text', text], ['no-picture-sub', sub]]) {
+    if ($(id).textContent !== t) $(id).textContent = t; // read aloud once
+  }
+  $('no-picture').hidden = !on;
+}
+
+function watchPicture() {
+  if (watchingPicture || !$('screen').requestVideoFrameCallback) return;
+  watchingPicture = true;
+  $('screen').requestVideoFrameCallback(() => {
+    watchingPicture = false;
+    freshPicture = true;
+    if (!$('no-picture').hidden && pc) pollStatus().catch(() => {}); // don't wait for the next one
+  });
+}
+
+function whyNoPicture(video) {
+  if (video.startsWith('video error')) return ['No picture', video];
+  if (video !== 'no signal') return ['Waiting for the picture…', ''];
+  if (!lastSwitch?.present) return ['No picture', 'The computer may be off, asleep or not connected.'];
+  const p = lastSwitch.ports.find((x) => x.port === lastSwitch.port);
+  const name = `No picture from ${portName(lastSwitch.port)}`;
+  if (!p?.hdmi && !p?.usb) return [name, 'Nothing is connected, or the computer is off.'];
+  if (!p.hdmi) return [name, 'USB is connected, but no video. Check the HDMI cable.'];
+  return [name, 'The computer may be off or asleep. A key press or a click can wake it.'];
+}
+
+// Called by pollStatus (app.js) with the video status.
+function pictureProgress(video) {
+  const v = String(video);
+  if (v.startsWith('streaming')) {
+    if (freshPicture || !$('screen').requestVideoFrameCallback) coverPicture(false);
+    return;
+  }
+  freshPicture = false;
+  coverPicture(true, ...whyNoPicture(v));
+  watchPicture();
+}
+
 // ---- screenshot ----
 
 function fileStamp(d) {
@@ -360,7 +407,7 @@ function fileStamp(d) {
 
 $('shot-btn').addEventListener('click', () => {
   const v = $('screen');
-  if (!v.videoWidth || v.readyState < 2) { setStatus('there is no picture to save'); return; }
+  if (!v.videoWidth || v.readyState < 2 || switching || !$('no-picture').hidden) { setStatus('there is no picture to save'); return; }
   const c = document.createElement('canvas');
   c.width = v.videoWidth;
   c.height = v.videoHeight;
