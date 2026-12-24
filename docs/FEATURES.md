@@ -49,6 +49,8 @@ The settings named here are in the web page under Settings.
   all keys are released before the switch moves.
 - **No input during a switch.** Pastes and key combinations sent while the
   computer is changed are refused.
+- **Fresh start.** The paste box and the other fields are empty after each
+  login.
 
 ## Front display (GL-RM4PE)
 

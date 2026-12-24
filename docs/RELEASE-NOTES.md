@@ -26,6 +26,7 @@ See [FEATURES.md](FEATURES.md).
   password.
 - Pastes and key combinations are refused while the computer is changed.
 - GL-RM4PE: the PIN's digits can get a new order each time.
+- The paste box shows how a paste ended, and is empty after each login.
 
 ### Building
 
