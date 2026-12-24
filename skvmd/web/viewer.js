@@ -1,7 +1,7 @@
 'use strict';
 // Viewer settings and tools: port names, the owner's key combinations, the
-// keyboard layout, the video quality and which computers are kept awake are
-// saved on the device (GET/POST /api/viewer); scrolling, the pointer, touch
+// keyboard layout, the video quality, and which computers are kept awake or
+// use the relative mouse are saved on the device (GET/POST /api/viewer); scrolling, the pointer, touch
 // and the live figures are saved in this browser. Also full screen and
 // screenshots. Uses $, api, input, pc and renderStatus from app.js, call from
 // settings.js, TouchControl from touch.js. Names are inserted with
@@ -42,20 +42,9 @@ function renderViewer() {
   fillChoices($('viewer-layout'), viewerCfg.layouts, (l) => l.name, s.layout);
   s.port_names.forEach((n, i) => { $(`port-name-${i + 1}`).value = n; });
 
-  $('keep-awake').replaceChildren(...s.keep_awake.map((on, i) => {
-    const l = document.createElement('label');
-    l.className = 'check';
-    const c = document.createElement('input');
-    c.type = 'checkbox';
-    c.id = `keep-awake-${i + 1}`;
-    c.checked = on;
-    c.addEventListener('change', async () => {
-      const list = viewerCfg.settings.keep_awake.map((v, j) => (j === i ? c.checked : v));
-      if (!await saveViewer({ keep_awake: list }, $('keep-awake-msg'), 'Saved.')) c.checked = !c.checked;
-    });
-    l.append(c, ` ${s.port_names[i] || `Computer ${i + 1}`}`);
-    return l;
-  }));
+  perComputer('keep-awake', 'keep_awake', 'Saved.');
+  perComputer('relative-mouse', 'relative_mouse', 'Saved. The keyboard and mouse reconnect if this added or removed the second mouse.');
+  applyMouse();
 
   const body = $('shortcut-table').tBodies[0];
   body.replaceChildren(...s.shortcuts.map((k, i) => {
@@ -81,6 +70,32 @@ function renderViewer() {
   $('shortcut-table').hidden = !s.shortcuts.length;
   $('shortcut-add').disabled = s.shortcuts.length >= viewerCfg.max_shortcuts;
 }
+
+// A box for each computer: the list called key in the settings.
+function perComputer(id, key, done) {
+  const s = viewerCfg.settings;
+  $(id).replaceChildren(...s[key].map((on, i) => {
+    const l = document.createElement('label');
+    l.className = 'check';
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    c.id = `${id}-${i + 1}`;
+    c.checked = on;
+    c.addEventListener('change', async () => {
+      const list = viewerCfg.settings[key].map((v, j) => (j === i ? c.checked : v));
+      if (!await saveViewer({ [key]: list }, $(`${id}-msg`), done)) c.checked = !c.checked;
+    });
+    l.append(c, ` ${s.port_names[i] || `Computer ${i + 1}`}`);
+    return l;
+  }));
+}
+
+// The kind of mouse of the computer that is selected (also from switch.js).
+function applyMouse() {
+  const port = lastSwitch?.present ? lastSwitch.port : 1;
+  input.setRelative(!!viewerCfg?.settings.relative_mouse[port - 1]);
+}
+input.onLockError = () => setStatus('the browser did not give the mouse to this page: wait a second, then click the screen again');
 
 function fillChoices(sel, list, label, value) {
   sel.replaceChildren(...list.map((c) => {

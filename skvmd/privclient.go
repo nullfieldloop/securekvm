@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"skvmd/confirm"
@@ -150,9 +151,11 @@ func (p *privAPI) Events() (ev []priv.Event) { p.get("events", &ev); return }
 // privGadget attaches virtual media through privd. Each change re-binds the
 // gadget, which deletes and recreates the keyboard and mouse nodes: they are
 // closed first and reopened after (also when the change failed).
+// One change at a time.
 type privGadget struct {
 	p   *privAPI
 	dev hidSuspender
+	mu  sync.Mutex
 }
 
 type hidSuspender interface {
@@ -160,19 +163,35 @@ type hidSuspender interface {
 	Resume() error
 }
 
-func (g privGadget) Attach(path string, cdrom bool) error {
+func (g *privGadget) Attach(path string, cdrom bool) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.dev.Suspend()
 	err := g.p.c.Call("gadget.attach", map[string]any{"name": filepath.Base(path), "cdrom": cdrom}, nil)
 	return errors.Join(err, g.dev.Resume())
 }
 
-func (g privGadget) Detach() error {
+func (g *privGadget) Detach() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	var present bool
 	if err := g.p.c.Call("gadget.present", nil, &present); err != nil || !present {
 		return err // nothing to remove: no re-bind
 	}
 	g.dev.Suspend()
 	return errors.Join(g.p.c.Call("gadget.detach", nil, nil), g.dev.Resume())
+}
+
+// SetRelative adds or removes the relative mouse.
+func (g *privGadget) SetRelative(on bool) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var present bool
+	if err := g.p.c.Call("gadget.relative.present", nil, &present); err != nil || present == on {
+		return err // as it should be: no re-bind
+	}
+	g.dev.Suspend()
+	return errors.Join(g.p.c.Call("gadget.relative", map[string]bool{"on": on}, nil), g.dev.Resume())
 }
 
 // Screen is the front display setting (RM4PE).

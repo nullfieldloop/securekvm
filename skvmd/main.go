@@ -224,8 +224,19 @@ func serve(args []string) {
 	}
 	var gadget vmedia.Gadget = noGadget{}
 	var typer *hid.Typer
+	setRelative := func(on bool) error {
+		if on {
+			return errors.New("the USB gadget is not available")
+		}
+		return nil
+	}
 	if hidDev != nil {
-		gadget = privGadget{p: p, dev: hidDev}
+		pg := &privGadget{p: p, dev: hidDev}
+		gadget = pg
+		setRelative = pg.SetRelative
+		if err := setRelative(viewerStore.AnyRelative()); err != nil {
+			logger.Printf("relative mouse: %v", err)
+		}
 		typer = hid.NewTyper(hidDev)
 	}
 	vmStore := vmedia.Open(*mediaDir, gadget)
@@ -277,7 +288,7 @@ func serve(args []string) {
 		auth: a, hub: hub, audit: al, log: logger, certs: certStore,
 		priv: p, redirect: redir, enroll: enroll.New(), media: vmStore,
 		inputMode: inputMode, legal: legal, typer: typer,
-		viewer: viewerStore, bitrate: *bitrate,
+		viewer: viewerStore, bitrate: *bitrate, setRelative: setRelative,
 	})
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -311,7 +322,7 @@ func keepAwake(dev *hid.Device, vs *viewer.Store, logger *log.Logger) {
 			port = sw.Port
 		}
 		if err == nil && vs.KeepAwake(port) {
-			_, err = dev.Jiggle(awakeIdle)
+			_, err = dev.Jiggle(awakeIdle, vs.Relative(port))
 		}
 		if err != nil && !failed {
 			logger.Printf("keep awake: %v", err)
