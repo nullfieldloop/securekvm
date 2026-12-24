@@ -119,9 +119,16 @@ func (e *InputReturned) Error() string {
 // Restart marks the error as a request to reopen the source at once.
 func (e *InputReturned) Restart() bool { return true }
 
-// stallRestart is how long frames may stop while the bridge reports a usable
-// input before the capture is reopened.
-const stallRestart = 3 * time.Second
+const (
+	// stallRestart is how long frames may stop while the bridge reports a
+	// usable input before the capture is reopened.
+	stallRestart = 3 * time.Second
+	// The input mode is read once a second while frames arrive, and more
+	// often when they stop: a switch to another computer is then noticed at
+	// once, and so is the new computer's signal.
+	modeCheck  = time.Second
+	quietCheck = 100 * time.Millisecond
+)
 
 // Bitrate scales base (the rate for 1080p60) to the mode's pixel rate,
 // between a quarter and twice base.
@@ -134,10 +141,10 @@ func Bitrate(base int, m Mode) int {
 // Follower captures at the bridge's current input mode and reports when the
 // mode changes, so the caller can reopen it at the new size.
 type Follower struct {
-	*Encoder
+	enc    *Encoder // nil once the input went away
 	subdev string
 	mode   Mode
-	check  time.Time
+	check  time.Time // when to read the mode next
 	seen   bool      // the input was usable since the capture was opened
 	lost   bool      // the input was lost since the capture was opened
 	quiet  time.Time // when frames stopped (zero while they arrive)
@@ -158,7 +165,7 @@ func OpenFollower(dev, subdev string, fallback Mode, baseBitrate int) (*Follower
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", mode, err)
 	}
-	return &Follower{Encoder: enc, subdev: subdev, mode: mode, seen: qerr == nil, check: time.Now().Add(time.Second)}, nil
+	return &Follower{enc: enc, subdev: subdev, mode: mode, seen: qerr == nil, check: time.Now().Add(modeCheck)}, nil
 }
 
 // Mode is the mode the capture was opened at.
@@ -167,41 +174,75 @@ func (f *Follower) Mode() Mode { return f.mode }
 // Describe is shown in the viewer's status line.
 func (f *Follower) Describe() string { return f.mode.String() }
 
-// Next is Encoder.Next, plus a once-a-second check of the input mode: the
-// capture is reopened when the mode changes, when the input comes back after
-// a loss, and when frames stop although the input is there.
+// Close stops the capture.
+func (f *Follower) Close() {
+	if f.enc != nil {
+		f.enc.Close()
+		f.enc = nil
+	}
+}
+
+// checkMode reads the input mode. The error asks for a restart when the mode
+// changed or the input came back; gone is true when the input just went away.
+func (f *Follower) checkMode() (gone bool, err error) {
+	m, qerr := QueryInput(f.subdev)
+	f.signal = qerr == nil
+	f.seen = f.seen || f.signal
+	f.check = time.Now().Add(modeCheck)
+	switch {
+	case errors.Is(qerr, ErrNoSignal):
+		f.check = time.Now().Add(quietCheck)
+		gone = !f.lost
+		f.lost = true
+		if f.seen {
+			// What the capture still delivers isn't the selected
+			// computer's picture. Stopping it takes half a second, which
+			// is better spent now than when the input is back.
+			f.Close()
+		}
+	case qerr != nil:
+		// interlaced: leave the capture as it is
+	case !m.Same(f.mode):
+		return false, &InputChanged{From: f.mode, To: m}
+	case f.lost:
+		return false, &InputReturned{Mode: m}
+	}
+	return gone, nil
+}
+
+// Next is Encoder.Next, plus a check of the input mode: the capture is
+// reopened when the mode changes, when the input comes back after a loss,
+// and when frames stop although the input is there. ok is false at once when
+// the input goes away.
 func (f *Follower) Next(timeout time.Duration, forceIDR bool) ([]byte, bool, bool, error) {
-	now := time.Now()
-	if now.After(f.check) {
-		f.check = now.Add(time.Second)
-		m, err := QueryInput(f.subdev)
-		f.signal = err == nil
-		f.seen = f.seen || f.signal
-		switch {
-		case errors.Is(err, ErrNoSignal):
-			f.lost = true
-		case err != nil:
-			// interlaced: leave the capture as it is
-		case !m.Same(f.mode):
-			return nil, false, false, &InputChanged{From: f.mode, To: m}
-		case f.lost:
-			return nil, false, false, &InputReturned{Mode: m}
+	end := time.Now().Add(timeout)
+	for {
+		if !time.Now().Before(f.check) {
+			if gone, err := f.checkMode(); err != nil || gone {
+				return nil, false, false, err
+			}
+		}
+		left := time.Until(end)
+		if left <= 0 {
+			return nil, false, false, nil
+		}
+		if f.enc == nil {
+			time.Sleep(min(left, quietCheck))
+			continue
+		}
+		au, key, ok, err := f.enc.Next(min(left, quietCheck), forceIDR)
+		if err != nil || ok {
+			f.quiet = time.Time{}
+			return au, key, ok, err
+		}
+		now := time.Now()
+		if f.quiet.IsZero() {
+			f.quiet = now
+		} else if f.signal && now.Sub(f.quiet) >= stallRestart {
+			return nil, false, false, &InputReturned{Mode: f.mode, Stalled: true}
+		}
+		if next := now.Add(quietCheck); next.Before(f.check) {
+			f.check = next
 		}
 	}
-	au, key, ok, err := f.Encoder.Next(timeout, forceIDR)
-	if err == nil && ok && f.lost && f.seen {
-		// What the capture still delivers after the input went away isn't
-		// the selected computer's picture.
-		return nil, false, false, nil
-	}
-	if err != nil || ok {
-		f.quiet = time.Time{}
-		return au, key, ok, err
-	}
-	if f.quiet.IsZero() {
-		f.quiet = now
-	} else if f.signal && time.Since(f.quiet) >= stallRestart {
-		return nil, false, false, &InputReturned{Mode: f.mode, Stalled: true}
-	}
-	return au, key, ok, err
 }

@@ -125,8 +125,9 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
 
 - `kernel/drivers/media/i2c/gsv1127x.c`: the HDMI-to-CSI-2 bridge (I2C1,
   0x58) as a V4L2 subdevice for rkcif, like the LT6911C: UYVY over 4 D-PHY
-  lanes, DV timings read from the chip (polled once a second, as it has
-  no interrupt line), a source-change event and the stream stopped when
+  lanes, DV timings read from the chip (polled, as it has no
+  interrupt line: four times a second, or ten times without an input or while
+  it changes), a source-change event and the stream stopped when
   the input changes. skvmd finds it by name (`media/input.go`).
 - `kernel/drivers/misc/gsv2705.c`: the four-port HDMI switch (I2C3, 0x58)
   and the USB routing. Selecting a port selects the HDMI input and moves
@@ -246,8 +247,9 @@ the in-tree driver and `kmpp` must not be used together.
   or reorder keys. Selecting another computer cancels a paste and releases all
   keys before the switch moves, and new ones are refused until it is done.
 - Video modes: capture follows the HDMI input. skvmd reads the bridge's
-  DV timings (`VIDIOC_SUBDEV_QUERY_DV_TIMINGS`) when the stream starts and
-  once a second, and reopens capture and encoder when the mode changes. The
+  DV timings (`VIDIOC_SUBDEV_QUERY_DV_TIMINGS`) when the stream starts,
+  once a second while frames arrive and ten times a second while they don't, and
+  reopens capture and encoder when the mode changes. The
   bitrate scales with the pixel rate (6 Mbit/s at 1080p60, ¼× to 2×) and
   with the chosen quality (25% to 167%); H.264
   level 4.2 up to 1080p60, 5.1 above. Interlaced input is refused.

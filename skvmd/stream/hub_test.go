@@ -108,3 +108,67 @@ func TestReopen(t *testing.T) {
 		t.Fatal("source left open")
 	}
 }
+
+// switchSource sends the number of the computer that is selected.
+type switchSource struct {
+	now  *atomic.Int32
+	last int32
+}
+
+type returned struct{}
+
+func (returned) Error() string { return "input back" }
+func (returned) Restart() bool { return true }
+
+func (f *switchSource) Next(time.Duration, bool) ([]byte, bool, bool, error) {
+	time.Sleep(2 * time.Millisecond)
+	n := f.now.Load()
+	if n == 0 {
+		return nil, false, false, nil
+	}
+	if n != f.last {
+		return nil, false, false, returned{}
+	}
+	return []byte{0, 0, 0, 1, byte(n)}, true, true, nil
+}
+func (f *switchSource) Close() {}
+
+// While another computer is selected, the picture of the one before is not
+// called streaming; it is again once the input is back.
+func TestSwitching(t *testing.T) {
+	var now atomic.Int32
+	now.Store(1)
+	h, err := NewHub(func() (Source, error) { return &switchSource{now: &now, last: now.Load()}, nil },
+		0, log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go h.run(stop, done)
+	defer func() { close(stop); <-done }()
+	want := func(s string) {
+		t.Helper()
+		time.Sleep(50 * time.Millisecond)
+		if h.Status() != s {
+			t.Fatalf("status %q, want %q", h.Status(), s)
+		}
+	}
+	want("streaming")
+	h.Switching(true)
+	if s := h.Status(); s != "switching" {
+		t.Fatalf("status %q right after the switch began", s)
+	}
+	want("switching")
+	h.Switching(false)
+	want("switching") // the old computer's video may still come
+	now.Store(0)
+	want("no signal")
+	now.Store(2)
+	want("streaming") // at once, not after the settling time
+	// The input came back too fast to be noticed: it goes on by itself.
+	h.Switching(true)
+	h.Switching(false)
+	want("switching")
+	time.Sleep(switchSettle)
+	want("streaming")
+}

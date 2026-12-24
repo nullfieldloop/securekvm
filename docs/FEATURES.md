@@ -74,6 +74,8 @@ The settings named here are in the web page under Settings.
 
 - **No old picture.** If the selected computer sends no picture, the page says
   why. It no longer shows the last picture of the computer before.
+- **Speed.** A switch takes 3.4 to 3.9 seconds on the GL-RM4PE we measured.
+  Nearly all of that is the wait for the HDMI signal.
 
 ## System
 

@@ -87,6 +87,12 @@ type Hub struct {
 	conn     *net.UDPConn
 	apiAddrs string
 
+	// While the KVM switches computers, video that still comes may be of the
+	// one before: it is dropped until holdUntil, or until the input is lost
+	// or opened again.
+	holdMu    sync.Mutex
+	holdUntil time.Time
+
 	wantIDR atomic.Bool
 	reopen  atomic.Bool
 	status  atomic.Value // string
@@ -243,7 +249,44 @@ func (h *Hub) emit(event, addr, detail string) {
 func (h *Hub) Reopen() { h.reopen.Store(true) }
 
 // Status is a short human-readable pipeline state.
-func (h *Hub) Status() string { return h.status.Load().(string) }
+func (h *Hub) Status() string {
+	s := h.status.Load().(string)
+	if strings.HasPrefix(s, "streaming") && h.held() {
+		return "switching"
+	}
+	return s
+}
+
+const (
+	switchMax    = 15 * time.Second        // the switch itself never takes this long
+	switchSettle = 1500 * time.Millisecond // the input is lost sooner, if it is
+)
+
+// Switching tells the hub that another computer is being selected (true) and
+// that it has been (false). No video of the computer before is sent after
+// Switching(true), and Status is "switching" instead of "streaming".
+func (h *Hub) Switching(on bool) {
+	h.holdMu.Lock()
+	defer h.holdMu.Unlock()
+	if on {
+		h.holdUntil = time.Now().Add(switchMax)
+	} else if !h.holdUntil.IsZero() {
+		h.holdUntil = time.Now().Add(switchSettle)
+	}
+}
+
+func (h *Hub) held() bool {
+	h.holdMu.Lock()
+	defer h.holdMu.Unlock()
+	return time.Now().Before(h.holdUntil)
+}
+
+// unhold: what comes from now on is the selected computer's.
+func (h *Hub) unhold() {
+	h.holdMu.Lock()
+	h.holdUntil = time.Time{}
+	h.holdMu.Unlock()
+}
 
 // Viewers is the number of connected sessions.
 func (h *Hub) Viewers() int {
@@ -612,6 +655,7 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 				h.log.Printf("video: %v", err)
 				h.status.Store("input changed, restarting video")
 				src.Close()
+				h.unhold()
 				break
 			}
 			if err != nil {
@@ -632,6 +676,10 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 				continue
 			}
 			h.status.Store(streaming)
+			if h.held() {
+				h.wantIDR.Store(true) // the first one sent must stand alone
+				continue
+			}
 			now := time.Now()
 			d := now.Sub(last)
 			// Timestamps follow real time, gaps included (no signal, a
