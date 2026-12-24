@@ -834,6 +834,9 @@ func (s *server) handleSetSwitch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("port must be 1 to %d", settings.SwitchPorts))
 		return
 	}
+	if s.typer != nil {
+		s.typer.Stop()
+	}
 	redetect, err := s.priv.SetSwitchPort(req.Port)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

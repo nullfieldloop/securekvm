@@ -341,6 +341,26 @@ func (t *Typer) Cancel() {
 	}
 }
 
+// stopWait is how long Stop waits: longer than a keystroke or combination
+// takes, short enough for a computer that doesn't read its keyboard.
+const stopWait = 500 * time.Millisecond
+
+// Stop ends a paste, waits until its last key is up, and releases all keys
+// and buttons. It is for the moment before the keyboard goes to another
+// computer: the rest of the text, which may be a password, must not follow.
+func (t *Typer) Stop() {
+	t.Cancel()
+	for end := time.Now().Add(stopWait); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		t.mu.Lock()
+		busy := t.st.Active || t.combo
+		t.mu.Unlock()
+		if !busy {
+			break
+		}
+	}
+	t.dev.ReleaseAll()
+}
+
 // Status returns the current or last paste's progress.
 func (t *Typer) Status() TypeStatus {
 	t.mu.Lock()

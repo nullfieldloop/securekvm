@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -175,5 +177,41 @@ func TestValidCombo(t *testing.T) {
 		if err := ValidCombo(c); err != nil {
 			t.Fatalf("% x: %v", c, err)
 		}
+	}
+}
+
+// Before the keyboard goes to another computer: nothing of the paste follows.
+func TestStop(t *testing.T) {
+	d, kr, mr := fakeDevice(t)
+	var got []byte
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		got, _ = io.ReadAll(kr)
+	}()
+	go func() { _, _ = io.Copy(io.Discard, mr) }()
+	ty := NewTyper(d)
+	ended := make(chan TypeStatus, 1)
+	if _, err := ty.Start(strings.Repeat("a", 500), "us", false, func(st TypeStatus) { ended <- st }); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
+	ty.Stop()
+	if took := time.Since(start); took > stopWait/2 {
+		t.Errorf("took %v", took)
+	}
+	if st := <-ended; !st.Cancelled || st.Done == 0 || st.Done == st.Total {
+		t.Fatalf("status %+v", st)
+	}
+	ty.Stop() // with nothing to stop
+	time.Sleep(50 * time.Millisecond)
+	d.Close() // ends the reader
+	<-read
+	if n := bytes.Count(got, []byte{0, 0, 0x04, 0, 0, 0, 0, 0}); n == 0 || n > 20 {
+		t.Fatalf("%d keys pressed", n)
+	}
+	if !bytes.HasSuffix(got, make([]byte, 8)) {
+		t.Fatal("a key stayed down")
 	}
 }
