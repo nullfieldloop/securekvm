@@ -1,10 +1,11 @@
 'use strict';
 // Viewer settings and tools: port names, the owner's key combinations, the
-// layout for pasted text and the video quality are saved on the device
-// (GET/POST /api/viewer); scrolling, the pointer and the live figures are
-// saved in this browser. Also full screen and screenshots. Uses $, api,
-// input, pc and renderStatus from app.js, call from settings.js. Names are
-// inserted with textContent, never as HTML.
+// keyboard layout, the video quality and which computers are kept awake are
+// saved on the device (GET/POST /api/viewer); scrolling, the pointer, touch
+// and the live figures are saved in this browser. Also full screen and
+// screenshots. Uses $, api, input, pc and renderStatus from app.js, call from
+// settings.js, TouchControl from touch.js. Names are inserted with
+// textContent, never as HTML.
 
 let viewerCfg = null; // the last GET /api/viewer
 let figures = ''; // shown in the status line (app.js)
@@ -34,11 +35,27 @@ function renderViewer() {
   const s = viewerCfg.settings;
   window.renderShortcuts?.(s.shortcuts); // keys.js
   window.renderLayouts?.(viewerCfg.layouts, s.layout); // paste.js
+  window.renderKeyboard?.(viewerCfg.layouts, s.layout); // osk.js
   window.renamePorts?.(); // switch.js
 
   fillChoices($('viewer-quality'), viewerCfg.qualities, (q) => `${q.name} (${q.mbps} Mbit/s)`, s.quality);
   fillChoices($('viewer-layout'), viewerCfg.layouts, (l) => l.name, s.layout);
   s.port_names.forEach((n, i) => { $(`port-name-${i + 1}`).value = n; });
+
+  $('keep-awake').replaceChildren(...s.keep_awake.map((on, i) => {
+    const l = document.createElement('label');
+    l.className = 'check';
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    c.id = `keep-awake-${i + 1}`;
+    c.checked = on;
+    c.addEventListener('change', async () => {
+      const list = viewerCfg.settings.keep_awake.map((v, j) => (j === i ? c.checked : v));
+      if (!await saveViewer({ keep_awake: list }, $('keep-awake-msg'), 'Saved.')) c.checked = !c.checked;
+    });
+    l.append(c, ` ${s.port_names[i] || `Computer ${i + 1}`}`);
+    return l;
+  }));
 
   const body = $('shortcut-table').tBodies[0];
   body.replaceChildren(...s.shortcuts.map((k, i) => {
@@ -143,15 +160,18 @@ $('port-names-form').addEventListener('submit', (e) => {
 // ---- settings of this browser ----
 
 const LOCAL_KEY = 'skvm-viewer';
-const local = { reverse: false, speed: 1, pointer: false, figures: false };
+const local = { reverse: false, speed: 1, pointer: false, figures: false, touchpad: false };
+const touch = new TouchControl($('screen'), input, $('touch-mark'), $('zoom-reset'));
 try {
   const saved = JSON.parse(localStorage.getItem(LOCAL_KEY)) || {};
-  for (const k of ['reverse', 'pointer', 'figures']) local[k] = saved[k] === true;
+  for (const k of ['reverse', 'pointer', 'figures', 'touchpad']) local[k] = saved[k] === true;
   if (Number.isInteger(saved.speed) && saved.speed >= 1 && saved.speed <= 5) local.speed = saved.speed;
 } catch { /* storage is off or damaged: the defaults */ }
 
 function applyLocal() {
   input.setOptions(local);
+  touch.touchpad = local.touchpad;
+  $('local-touchpad').checked = local.touchpad;
   $('local-reverse').checked = local.reverse;
   $('local-speed').value = local.speed;
   $('local-speed-out').textContent = local.speed === 1 ? 'normal' : `${local.speed} times`;
@@ -163,6 +183,7 @@ function applyLocal() {
 for (const [id, read] of [
   ['local-reverse', (el) => { local.reverse = el.checked; }],
   ['local-speed', (el) => { local.speed = Number(el.value); }],
+  ['local-touchpad', (el) => { local.touchpad = el.checked; }],
   ['local-pointer', (el) => { local.pointer = el.checked; }],
   ['local-figures', (el) => { local.figures = el.checked; }],
 ]) {
@@ -205,8 +226,21 @@ async function updateFigures() {
 
 // ---- full screen ----
 
-$('full-btn').hidden = !document.fullscreenEnabled;
+// iPhones can't put a page in full screen: there the picture fills the page.
+const isFull = () => !!document.fullscreenElement || document.body.classList.contains('fill');
+
+function leaveFull() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (isFull()) { document.body.classList.remove('fill'); fullChanged(); }
+}
+
 $('full-btn').addEventListener('click', async () => {
+  if (!document.fullscreenEnabled) {
+    document.body.classList.add('fill');
+    fullChanged();
+    $('screen').focus();
+    return;
+  }
   try {
     // keyboardLock: Firefox then gives the page Esc and keys such as Ctrl+W.
     await $('viewer').requestFullscreen({ navigationUI: 'hide', keyboardLock: 'browser' });
@@ -220,36 +254,41 @@ $('full-btn').addEventListener('click', async () => {
   try { await navigator.keyboard?.lock?.(); } catch { /* the browser keeps those keys */ }
 });
 // The bar with Keys and Exit: shown for a moment, then when the pointer
-// rests at the top edge. It is hidden otherwise, as it covers the picture.
+// rests at the top edge. It is hidden otherwise, as it covers the picture. By
+// touch, a small tab stays there to open it.
 const EDGE_PX = 3, EDGE_MS = 300, BAR_MS = 3000;
 let barTimer = 0;
 let edgeTimer = 0;
 const barInUse = () => $('full-bar').matches(':hover') || $('keys-menu').matches(':popover-open');
 function showBar() {
   $('full-bar').hidden = false;
+  $('full-tab').hidden = true;
   clearTimeout(barTimer);
   barTimer = setTimeout(hideBar, BAR_MS);
 }
 function hideBar() {
   clearTimeout(barTimer);
-  if (document.fullscreenElement && barInUse()) { barTimer = setTimeout(hideBar, 500); return; }
+  if (isFull() && barInUse()) { barTimer = setTimeout(hideBar, 500); return; }
   $('full-bar').hidden = true;
+  $('full-tab').hidden = !isFull() || !touchScreen.matches;
 }
+$('full-tab').addEventListener('click', showBar);
 $('viewer').addEventListener('pointermove', (e) => {
-  const atEdge = document.fullscreenElement && e.clientY <= EDGE_PX && !e.buttons;
+  const atEdge = isFull() && e.pointerType !== 'touch' && e.clientY <= EDGE_PX && !e.buttons;
   if (!atEdge) { clearTimeout(edgeTimer); edgeTimer = 0; return; }
   if (!edgeTimer) edgeTimer = setTimeout(showBar, EDGE_MS);
 });
 $('viewer').addEventListener('pointerleave', () => { clearTimeout(edgeTimer); edgeTimer = 0; });
-$('full-exit').addEventListener('click', () => document.exitFullscreen());
+$('full-exit').addEventListener('click', leaveFull);
 
-document.addEventListener('fullscreenchange', () => {
-  if (document.fullscreenElement) { showBar(); return; }
+function fullChanged() {
+  if (isFull()) { showBar(); return; }
   if ($('keys-menu').matches(':popover-open')) $('keys-menu').hidePopover();
   hideBar();
   navigator.keyboard?.unlock?.();
   input.releaseAll(); // the keys that left full screen
-});
+}
+document.addEventListener('fullscreenchange', fullChanged);
 
 // ---- screenshot ----
 

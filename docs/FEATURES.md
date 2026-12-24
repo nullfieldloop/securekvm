@@ -15,11 +15,23 @@ The settings named here are in the web page under Settings.
 - **Names for the computers.** Shown on the switch buttons (Screen & input).
 - **Your own shortcuts.** Up to 30 key combinations, listed first in the Keys
   menu (Screen & input).
-- **Keyboard layout.** US or UK English for pasted text (Screen & input).
+- **Keyboard layout.** US or UK English for pasted text (Screen & input). The
+  on-screen keyboard uses it too.
 - **Video quality.** Four levels, 1.5 to 10 Mbit/s at 1080p60 (Screen & input).
 - **Browser settings.** Scroll direction and speed, the local mouse pointer,
   and live figures for bitrate, frame rate, lost packets and delay. They are
   saved in the browser only.
+- **Keep the computer awake.** After 50 seconds without input the pointer moves
+  slightly and back. It is a choice per computer, off by default, and works for
+  the selected computer only. It also stops the screen from locking.
+
+## Phones and tablets
+
+- **Touch.** Tap to click, double tap, hold for a right click or a drag, two
+  fingers to scroll, pinch to zoom. The picture can also work as a touchpad.
+- **On-screen keyboard.** Has the labels of the saved layout.
+- **Small screens.** The buttons fit in one row. On iPhones the picture fills
+  the page, because Safari there has no full screen for pages.
 
 ## System
 

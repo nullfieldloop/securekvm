@@ -75,7 +75,7 @@ func (d *Device) sendReport(mods byte, keys []byte) error {
 	deadline := time.Now().Add(reportWait)
 	for {
 		d.mu.Lock()
-		d.mods, d.keys = 0, nil
+		d.mods, d.keys, d.last = 0, nil, time.Now()
 		fd := d.kbd
 		var err error = syscall.EAGAIN
 		if fd >= 0 { // suspended while virtual media re-binds: wait

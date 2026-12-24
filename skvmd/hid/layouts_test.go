@@ -69,3 +69,29 @@ func TestLayoutLookup(t *testing.T) {
 		t.Fatalf("Layouts: %+v", ls)
 	}
 }
+
+func TestKeyLabels(t *testing.T) {
+	want := map[string]map[int][3]string{
+		"us": {0x04: {"a", "A"}, 0x1f: {"2", "@"}, 0x20: {"3", "#"}, 0x31: {"\\", "|"}, 0x34: {"'", "\""}, 0x35: {"`", "~"}},
+		"uk": {0x04: {"a", "A"}, 0x1f: {"2", "\""}, 0x20: {"3", "£"}, 0x21: {"4", "$", "€"}, 0x32: {"#", "~"},
+			0x34: {"'", "@"}, 0x35: {"`", "¬"}, 0x64: {"\\", "|"}},
+	}
+	for _, l := range Layouts() {
+		for usage, k := range want[l.ID] {
+			if l.Keys[usage] != k {
+				t.Errorf("%s key 0x%02x: %q, want %q", l.ID, usage, l.Keys[usage], k)
+			}
+		}
+		n := 0
+		for _, k := range l.Keys {
+			for _, c := range k {
+				if c != "" {
+					n++
+				}
+			}
+		}
+		if want := len([]rune(l.Chars)) - 3; n != want { // all but Space, Enter and Tab
+			t.Errorf("%s: %d labels, want %d", l.ID, n, want)
+		}
+	}
+}

@@ -2,7 +2,7 @@
 
 // Package viewer keeps the viewer's shared settings: names for the ports of
 // the switch, the owner's key combinations, the keyboard layout for pasted
-// text and the video quality. They live in one file in skvmd's own state
+// text, the video quality and which computers are kept awake. They live in one file in skvmd's own state
 // directory, so the root helper is not involved, and a settings reset
 // deletes them.
 package viewer
@@ -42,6 +42,7 @@ type Config struct {
 	Shortcuts []Shortcut `json:"shortcuts"`
 	Layout    string     `json:"layout"`
 	Quality   string     `json:"quality"`
+	KeepAwake []bool     `json:"keep_awake"` // one per port
 }
 
 // Quality is a choice of video bitrate, as a share of the service's own.
@@ -84,7 +85,7 @@ func findQuality(id string) (Quality, bool) {
 // Default is the setting before the owner changes anything.
 func Default() Config {
 	return Config{PortNames: make([]string, Ports), Shortcuts: []Shortcut{},
-		Layout: hid.DefaultLayout, Quality: DefaultQuality}
+		Layout: hid.DefaultLayout, Quality: DefaultQuality, KeepAwake: make([]bool, Ports)}
 }
 
 func checkName(s string) error {
@@ -111,6 +112,9 @@ func (c Config) Validate() error {
 		if err := checkName(n); err != nil {
 			return err
 		}
+	}
+	if len(c.KeepAwake) != Ports {
+		return fmt.Errorf("%d keep-awake settings are needed", Ports)
 	}
 	if len(c.Shortcuts) > MaxShortcuts {
 		return fmt.Errorf("at most %d shortcuts", MaxShortcuts)
@@ -153,6 +157,7 @@ type Change struct {
 	Shortcuts *[]Shortcut `json:"shortcuts"`
 	Layout    *string     `json:"layout"`
 	Quality   *string     `json:"quality"`
+	KeepAwake *[]bool     `json:"keep_awake"`
 }
 
 // Store is safe for concurrent use.
@@ -200,6 +205,7 @@ func read(path string) (Config, error) {
 // copy shares no memory with c, and has no nil lists (null in JSON).
 func (c Config) copy() Config {
 	c.PortNames = append([]string{}, c.PortNames...)
+	c.KeepAwake = append([]bool{}, c.KeepAwake...)
 	sc := make([]Shortcut, len(c.Shortcuts))
 	for i, s := range c.Shortcuts {
 		sc[i] = Shortcut{Name: s.Name, Keys: append([]int{}, s.Keys...)}
@@ -213,6 +219,13 @@ func (s *Store) Get() Config {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cfg.copy()
+}
+
+// KeepAwake reports whether the computer on port is kept awake.
+func (s *Store) KeepAwake(port int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return port >= 1 && port <= len(s.cfg.KeepAwake) && s.cfg.KeepAwake[port-1]
 }
 
 // Bitrate is the chosen quality's bitrate for a service bitrate of base.
@@ -247,6 +260,9 @@ func (s *Store) Update(ch Change) (changed []string, err error) {
 	if ch.Quality != nil {
 		c.Quality = *ch.Quality
 	}
+	if ch.KeepAwake != nil {
+		c.KeepAwake = *ch.KeepAwake
+	}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -262,6 +278,9 @@ func (s *Store) Update(ch Change) (changed []string, err error) {
 	}
 	if c.Quality != s.cfg.Quality {
 		changed = append(changed, "quality")
+	}
+	if !same(c.KeepAwake, s.cfg.KeepAwake) {
+		changed = append(changed, "keep awake")
 	}
 	if len(changed) == 0 {
 		return nil, nil

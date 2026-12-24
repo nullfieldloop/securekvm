@@ -11,7 +11,8 @@ import (
 
 // Claim takes the update lock before a restart from the web page. It refuses
 // while an update is being written, or is being tested or copied (the state
-// file in dir). Until release is called, no update can start.
+// file in dir). Until release is called, no update can start. The caller has
+// to keep release: the lock goes when nothing refers to it any more.
 func Claim(lock, dir string) (release func(), err error) {
 	f, err := os.OpenFile(lock, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {

@@ -41,23 +41,26 @@ class RemoteInput {
     this.onState = onState;
     this.chan = null;
     this.active = false;
-    this.pending = null; // latest pointer state not yet sent
+    this.queue = []; // pointer reports not yet sent, one goes out per frame
     this.raf = 0;
     this.buttons = 0;
-    this.wheel = 0;
     this.swipe = 0; // touchpad pixels that don't make a whole step yet
     this.opts = { reverse: false, speed: 1, pointer: false }; // viewer.js
-    this.x = 0;
-    this.y = 0;
+    // Like the device, take the pointer as centred until it first moves.
+    this.x = this.y = MAX_ABS >> 1;
+    this.onRelease = null; // the on-screen keyboard (osk.js) lets go of its keys
+    this.onClick = null; // and of Ctrl or Shift after a click by touch
 
     video.tabIndex = 0;
     video.addEventListener('focus', () => this.setActive(true));
     video.addEventListener('blur', () => this.setActive(false));
     video.addEventListener('keydown', (e) => this.key(e, true));
     video.addEventListener('keyup', (e) => this.key(e, false));
-    video.addEventListener('pointermove', (e) => this.pointer(e));
-    video.addEventListener('pointerdown', (e) => { video.focus(); video.setPointerCapture(e.pointerId); this.pointer(e); e.preventDefault(); });
-    video.addEventListener('pointerup', (e) => this.pointer(e));
+    // Touch has its own handling (touch.js); a pen works like a mouse.
+    const mouse = (f) => (e) => { if (e.pointerType !== 'touch') f(e); };
+    video.addEventListener('pointermove', mouse((e) => this.pointer(e)));
+    video.addEventListener('pointerdown', mouse((e) => { video.focus(); video.setPointerCapture(e.pointerId); this.pointer(e); e.preventDefault(); }));
+    video.addEventListener('pointerup', mouse((e) => this.pointer(e)));
     video.addEventListener('pointerleave', () => this.setLocalCursor(false));
     video.addEventListener('wheel', (e) => this.scroll(e), { passive: false });
     video.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -91,7 +94,9 @@ class RemoteInput {
 
   releaseAll() {
     this.buttons = 0;
+    this.queue = [];
     this.send(new Uint8Array([0x03]));
+    this.onRelease?.();
   }
 
   key(e, down) {
@@ -101,8 +106,10 @@ class RemoteInput {
     e.preventDefault();
     e.stopPropagation();
     if (usage === undefined || (down && e.repeat)) return;
-    this.send(new Uint8Array([0x01, down ? 1 : 0, usage]));
+    this.sendKey(usage, down);
   }
+
+  sendKey(usage, down) { this.send(new Uint8Array([0x01, down ? 1 : 0, usage])); }
 
   // Map a client position to 0..MAX_ABS over the visible picture
   // (the video is letterboxed with object-fit: contain).
@@ -132,11 +139,9 @@ class RemoteInput {
 
   pointer(e) {
     if (!this.ready()) { this.setLocalCursor(false); return; }
-    let inside;
-    [this.x, this.y, inside] = this.toAbs(e);
+    const [x, y, inside] = this.toAbs(e);
     this.setLocalCursor(inside);
-    this.buttons = e.buttons & 0x1f; // left 1, right 2, middle 4, back 8, forward 16 = HID bit order
-    this.schedule();
+    this.report(x, y, e.buttons & 0x1f); // left 1, right 2, middle 4, back 8, forward 16 = HID bit order
   }
 
   scroll(e) {
@@ -144,8 +149,7 @@ class RemoteInput {
     e.preventDefault();
     const steps = this.steps(e) * this.opts.speed;
     if (!steps) return;
-    this.wheel += this.opts.reverse ? steps : -steps; // HID: down is negative
-    this.schedule();
+    this.wheel(this.opts.reverse ? steps : -steps); // HID: down is negative
   }
 
   // Whole wheel steps in a wheel event, down positive.
@@ -161,20 +165,56 @@ class RemoteInput {
     return n;
   }
 
+  // The pointer at x, y with these buttons. Movements are merged into one
+  // report per frame, but a press and a release always go out on their own:
+  // merged, a quick tap would be no click at all.
+  report(x, y, buttons) {
+    const change = buttons !== this.buttons;
+    this.x = x;
+    this.y = y;
+    this.buttons = buttons;
+    this.enqueue({ x, y, buttons, wheel: 0, change });
+  }
+
+  wheel(steps) { this.enqueue({ x: this.x, y: this.y, buttons: this.buttons, wheel: steps, change: false }); }
+
+  // Runs f once the reports before it are sent.
+  afterReports(f) {
+    this.queue.push({ change: true, f });
+    this.schedule();
+  }
+
+  enqueue(r) {
+    const last = this.queue[this.queue.length - 1];
+    if (last && !last.change && !r.change) {
+      r.wheel += last.wheel;
+      this.queue[this.queue.length - 1] = r;
+    } else {
+      this.queue.push(r);
+    }
+    this.schedule();
+  }
+
   schedule() {
     if (this.raf) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
-      const wheel = Math.max(-127, Math.min(127, this.wheel));
-      this.wheel = 0;
-      const b = new Uint8Array(7);
-      const dv = new DataView(b.buffer);
-      b[0] = 0x02;
-      b[1] = this.buttons;
-      dv.setUint16(2, this.x, true);
-      dv.setUint16(4, this.y, true);
-      dv.setInt8(6, wheel);
-      this.send(b);
+      const r = this.queue.shift();
+      if (!r) return;
+      if (r.f) r.f();
+      else this.sendPointer(r);
+      if (this.queue.length) this.schedule();
     });
+  }
+
+  sendPointer(r) {
+    const b = new Uint8Array(7);
+    const dv = new DataView(b.buffer);
+    b[0] = 0x02;
+    b[1] = r.buttons;
+    dv.setUint16(2, r.x, true);
+    dv.setUint16(4, r.y, true);
+    dv.setInt8(6, Math.max(-127, Math.min(127, r.wheel)));
+    this.send(b);
   }
 }

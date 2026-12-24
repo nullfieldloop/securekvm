@@ -45,6 +45,7 @@ import (
 	"skvmd/priv"
 	"skvmd/redirect"
 	"skvmd/sandbox"
+	"skvmd/settings"
 	"skvmd/stream"
 	"skvmd/viewer"
 	"skvmd/vmedia"
@@ -218,6 +219,7 @@ func serve(args []string) {
 			hub.SetInput(func(m []byte) error { return hid.Dispatch(dev, m) }, dev.ReleaseAll)
 			logger.Print("usb hid: keyboard and mouse ready")
 			hidDev = dev
+			go keepAwake(dev, viewerStore, logger)
 		}
 	}
 	var gadget vmedia.Gadget = noGadget{}
@@ -290,6 +292,31 @@ func serve(args []string) {
 	}
 	if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, errServerClosed) {
 		logger.Fatal(err)
+	}
+}
+
+// How long a computer that is kept awake goes without input before the
+// pointer moves: less than the shortest usual screen timeout, one minute.
+const awakeIdle = 50 * time.Second
+
+// keepAwake moves the pointer now and then on the computer in use, if the
+// owner chose that for its port. The switch connects USB to one computer at
+// a time, so the others can't be reached.
+func keepAwake(dev *hid.Device, vs *viewer.Store, logger *log.Logger) {
+	failed := false
+	for range time.Tick(5 * time.Second) {
+		port := 1 // boards without a switch
+		sw, err := settings.Switch()
+		if err == nil && sw.Present {
+			port = sw.Port
+		}
+		if err == nil && vs.KeepAwake(port) {
+			_, err = dev.Jiggle(awakeIdle)
+		}
+		if err != nil && !failed {
+			logger.Printf("keep awake: %v", err)
+		}
+		failed = err != nil
 	}
 }
 

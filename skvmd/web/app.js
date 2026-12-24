@@ -8,7 +8,7 @@ let lastAudio = 'unavailable';
 const input = new RemoteInput($('screen'), renderStatus);
 
 function show(id) {
-  if (id !== 'viewer' && document.fullscreenElement) document.exitFullscreen();
+  if (id !== 'viewer') leaveFull(); // viewer.js
   for (const s of ['setup', 'login', 'updating', 'restarting', 'viewer', 'settings']) $(s).hidden = s !== id;
   const inApp = id === 'viewer' || id === 'settings';
   $('logout').hidden = !inApp;
@@ -17,7 +17,8 @@ function show(id) {
   $('paste-btn').hidden = id !== 'viewer';
   $('keys-btn').hidden = id !== 'viewer';
   $('shot-btn').hidden = id !== 'viewer';
-  $('full-btn').hidden = id !== 'viewer' || !document.fullscreenEnabled;
+  $('osk-btn').hidden = id !== 'viewer';
+  $('full-btn').hidden = id !== 'viewer';
   $('settings-close').hidden = id !== 'settings';
   if (id !== 'viewer') $('sound-btn').hidden = true;
   if (id !== 'viewer') $('ports').hidden = true;
@@ -29,12 +30,15 @@ function api(path, opts = {}) {
   return fetch(path, opts);
 }
 
+// The main way to point is a finger: no click is needed first.
+const touchScreen = matchMedia('(pointer: coarse)');
+
 function setStatus(text) { $('status').textContent = text; }
 
 function renderStatus() {
   const conn = pc ? pc.connectionState : 'closed';
   let kb = 'input: off';
-  if (input.ready()) kb = input.active ? 'keyboard and mouse: active' : 'keyboard and mouse: click the screen';
+  if (input.ready()) kb = input.active ? 'keyboard and mouse: active' : touchScreen.matches ? 'keyboard and mouse: ready' : 'keyboard and mouse: click the screen';
   let snd = '';
   if (lastAudio === 'live') snd = $('screen').muted ? ' · sound: muted' : ' · sound: on';
   else if (lastAudio === 'no audio') snd = ' · sound: none from the computer';
@@ -44,7 +48,7 @@ function renderStatus() {
   btn.hidden = $('viewer').hidden || lastAudio === 'unavailable' || lastAudio === 'off';
   btn.textContent = $('screen').muted ? 'Sound off' : 'Sound on';
   btn.setAttribute('aria-pressed', String(!$('screen').muted));
-  $('hint').hidden = !input.ready() || input.active;
+  $('hint').hidden = !input.ready() || input.active || touchScreen.matches;
 }
 
 async function init() {
