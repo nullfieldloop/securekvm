@@ -858,6 +858,8 @@ func (s *server) switchTo(port int, quiet time.Duration) (redetect bool, err err
 		s.typer.Stop()
 		defer s.typer.Resume(quiet)
 	}
+	s.hub.Switching(true)
+	defer s.hub.Switching(false)
 	return s.priv.SetSwitchPort(port)
 }
 

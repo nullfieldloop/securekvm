@@ -18,11 +18,11 @@ let lastSwitch = null;
 function renamePorts() { renderSwitch(lastSwitch); }
 
 function renderSwitch(sw) {
-  // Switched on the front display or in another browser: cover the old
-  // computer's picture here too.
+  // Switched on the front display or in another browser: say so here too,
+  // unless the new computer's picture is already there.
   const moved = lastSwitch?.present && sw?.present && lastSwitch.port !== sw.port;
   lastSwitch = sw;
-  if (moved && !switchBusy && !switching && !$('viewer').hidden) beginSwitch(sw.port);
+  if (moved && !switchBusy && !switching && !$('viewer').hidden && !lastVideo.startsWith('streaming')) beginSwitch(sw.port);
   window.applyMouse?.(); // viewer.js
   window.showWake?.();
   const box = $('ports');
@@ -54,18 +54,18 @@ function renderSwitch(sw) {
 }
 
 // While switching, the screen shows "SecureKVM is switching sources" until
-// the new computer's picture is back: the HDMI input re-locks in about three
-// seconds, longer when the computer's display mode (EDID) was loaded and it
-// detects the display again.
-let switching = null; // { port, start, minMs, liveSince, timer }
-const SWITCH_MIN_MS = 2500;
-const REDETECT_MIN_MS = 6000;
-const SWITCH_STABLE_MS = 1500;
+// the browser has drawn the new computer's picture. The KVM sends none of the
+// old one's after a switch. The HDMI input takes about three seconds, longer
+// when the computer's display mode (EDID) was loaded and it detects the
+// display again.
+let switching = null; // { port, start, liveSince, timer }
+const SWITCH_EMPTY_MS = 1000; // nothing connected: say so after this
+const SWITCH_STABLE_MS = 500; // browsers that can't tell when a picture is drawn
 const SWITCH_GIVE_UP_MS = 12000;
 
 function beginSwitch(port) {
   endSwitch();
-  switching = { port, start: Date.now(), minMs: SWITCH_MIN_MS, liveSince: 0, timer: setInterval(pollStatus, 500) };
+  switching = { port, start: Date.now(), liveSince: 0, timer: setInterval(pollStatus, 500) };
   $('switching-text').textContent = `SecureKVM is switching sources to ${portName(port)}…`;
   $('switching-sub').textContent = '';
   $('switching').hidden = false;
@@ -80,7 +80,7 @@ function endSwitch() {
 
 // Called by pollStatus (app.js) with the video status.
 function switchProgress(video) {
-  if (!switching) return;
+  if (!switching || switchBusy) return; // before the reply it is the old computer's
   const now = Date.now();
   if (String(video).startsWith('streaming')) {
     if (!switching.liveSince) switching.liveSince = now;
@@ -89,9 +89,9 @@ function switchProgress(video) {
   }
   const waited = now - switching.start;
   const target = lastSwitch?.ports?.find((p) => p.port === switching.port);
-  if (waited >= switching.minMs && switching.liveSince && now - switching.liveSince >= SWITCH_STABLE_MS) {
+  if (switching.liveSince && (canWatchPicture() ? freshPicture : now - switching.liveSince >= SWITCH_STABLE_MS)) {
     endSwitch();
-  } else if (waited >= switching.minMs && target && !target.hdmi && !switching.liveSince) {
+  } else if (waited >= SWITCH_EMPTY_MS && target && !target.hdmi && !switching.liveSince && video !== 'switching') {
     endSwitch(); // pictureProgress (viewer.js) says that there is no picture
   } else if (waited >= SWITCH_GIVE_UP_MS) {
     endSwitch();
@@ -123,7 +123,6 @@ async function selectPort(port) {
       switching.start = Date.now();
       switching.liveSince = 0;
       if (body.redetect) {
-        switching.minMs = REDETECT_MIN_MS;
         $('switching-sub').textContent = `Waiting for ${portName(port)} to detect its display mode.`;
       }
     }

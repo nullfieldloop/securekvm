@@ -365,8 +365,10 @@ function coverPicture(on, text = '', sub = '') {
   $('no-picture').hidden = !on;
 }
 
+const canWatchPicture = () => !!$('screen').requestVideoFrameCallback;
+
 function watchPicture() {
-  if (watchingPicture || !$('screen').requestVideoFrameCallback) return;
+  if (watchingPicture || !canWatchPicture()) return;
   watchingPicture = true;
   $('screen').requestVideoFrameCallback(() => {
     watchingPicture = false;
@@ -390,7 +392,7 @@ function whyNoPicture(video) {
 function pictureProgress(video) {
   const v = String(video);
   if (v.startsWith('streaming')) {
-    if (freshPicture || !$('screen').requestVideoFrameCallback) coverPicture(false);
+    if (freshPicture || !canWatchPicture()) coverPicture(false);
     return;
   }
   freshPicture = false;
