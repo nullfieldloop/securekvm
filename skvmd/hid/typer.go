@@ -61,20 +61,26 @@ var errNotReading = errors.New("the managed computer is not reading keyboard inp
 // typeReport sends a keyboard report and waits until the host has taken it:
 // unlike live input, a typed keystroke must never be dropped. The live key
 // state is left released.
-func (d *Device) typeReport(mods byte, usage byte) error {
+func (d *Device) typeReport(ctx context.Context, mods byte, usage byte) error {
 	var keys []byte
 	if usage != 0 {
 		keys = []byte{usage}
 	}
-	return d.sendReport(mods, keys)
+	return d.sendReport(ctx, mods, keys)
 }
 
 // sendReport writes one keyboard report and waits for the host to take it.
-func (d *Device) sendReport(mods byte, keys []byte) error {
+// Once ctx is cancelled it writes nothing more: the check is under the lock,
+// so a ReleaseAll after the cancel is the last report.
+func (d *Device) sendReport(ctx context.Context, mods byte, keys []byte) error {
 	r := KeyboardReport(mods, keys)
 	deadline := time.Now().Add(reportWait)
 	for {
 		d.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			d.mu.Unlock()
+			return err
+		}
 		d.mods, d.keys, d.last = 0, nil, time.Now()
 		fd := d.kbd
 		var err error = syscall.EAGAIN
@@ -95,9 +101,18 @@ func (d *Device) sendReport(mods byte, keys []byte) error {
 	}
 }
 
+// release lets go of all keys, also after a cancel. A report that arrives
+// late types nothing.
+func (d *Device) release() { _ = d.sendReport(context.Background(), 0, nil) }
+
 // typeText types text (already checked with unsupported), calling progress
 // after each character.
-func typeText(ctx context.Context, d *Device, l layout, text string, delay time.Duration, progress func(int)) error {
+func typeText(ctx context.Context, d *Device, l layout, text string, delay time.Duration, progress func(int)) (err error) {
+	defer func() {
+		if err != nil {
+			d.release()
+		}
+	}()
 	n := 0
 	pause := func() error {
 		select {
@@ -113,18 +128,17 @@ func typeText(ctx context.Context, d *Device, l layout, text string, delay time.
 			return fmt.Errorf("cannot type %s", describeRune(r))
 		}
 		if st.mods != 0 { // modifier first, as a keyboard sends it
-			if err := d.typeReport(st.mods, 0); err != nil {
+			if err := d.typeReport(ctx, st.mods, 0); err != nil {
 				return err
 			}
 		}
-		if err := d.typeReport(st.mods, st.usage); err != nil {
+		if err := d.typeReport(ctx, st.mods, st.usage); err != nil {
 			return err
 		}
 		if err := pause(); err != nil {
-			_ = d.typeReport(0, 0)
 			return err
 		}
-		if err := d.typeReport(0, 0); err != nil {
+		if err := d.typeReport(ctx, 0, 0); err != nil {
 			return err
 		}
 		n++
@@ -141,9 +155,11 @@ type Typer struct {
 	dev *Device
 
 	mu     sync.Mutex
-	cancel context.CancelFunc
+	cancel context.CancelFunc // ends the current or last paste or combination
 	st     TypeStatus
-	combo  bool // a key combination is being pressed
+	combo  bool      // a key combination is being pressed
+	stops  int       // calls of Stop without their Resume
+	quiet  time.Time // nothing new starts before this
 }
 
 // TypeStatus reports the current or last paste.
@@ -157,6 +173,20 @@ type TypeStatus struct {
 
 // ErrBusy is returned while a paste is being typed or keys are pressed.
 var ErrBusy = errors.New("the keyboard is busy typing")
+
+// ErrSwitching is returned while the keyboard goes to another computer.
+var ErrSwitching = errors.New("the keyboard is being connected to another computer, try again in a moment")
+
+// free says whether something new may start (under mu).
+func (t *Typer) free() error {
+	switch {
+	case t.stops > 0 || time.Now().Before(t.quiet):
+		return ErrSwitching
+	case t.st.Active || t.combo:
+		return ErrBusy
+	}
+	return nil
+}
 
 // UnsupportedError lists characters that cannot be typed.
 type UnsupportedError struct {
@@ -197,9 +227,9 @@ func (t *Typer) Start(text, layoutID string, slow bool, done func(TypeStatus)) (
 		return 0, &UnsupportedError{Chars: u, Layout: l.name}
 	}
 	t.mu.Lock()
-	if t.st.Active || t.combo {
+	if err := t.free(); err != nil {
 		t.mu.Unlock()
-		return 0, ErrBusy
+		return 0, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.cancel = cancel
@@ -269,13 +299,18 @@ func ValidCombo(usages []byte) error {
 
 // pressCombo presses the usages in order, holds them briefly, then releases
 // them in reverse order, one report per step, as a person would.
-func pressCombo(d *Device, usages []byte, hold time.Duration) error {
+func pressCombo(ctx context.Context, d *Device, usages []byte, hold time.Duration) (err error) {
 	if err := ValidCombo(usages); err != nil {
 		return err
 	}
+	defer func() {
+		if err != nil {
+			d.release()
+		}
+	}()
 	var mods byte
 	var keys []byte
-	step := func() error { return d.sendReport(mods, keys) }
+	step := func() error { return d.sendReport(ctx, mods, keys) }
 	set := func(u byte, down bool) {
 		if u >= 0xe0 {
 			bit := byte(1) << (u - 0xe0)
@@ -295,15 +330,17 @@ func pressCombo(d *Device, usages []byte, hold time.Duration) error {
 	for _, u := range usages {
 		set(u, true)
 		if err := step(); err != nil {
-			_ = d.sendReport(0, nil)
 			return err
 		}
 	}
-	time.Sleep(hold)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(hold):
+	}
 	for i := len(usages) - 1; i >= 0; i-- {
 		set(usages[i], false)
 		if err := step(); err != nil {
-			_ = d.sendReport(0, nil)
 			return err
 		}
 	}
@@ -311,25 +348,31 @@ func pressCombo(d *Device, usages []byte, hold time.Duration) error {
 }
 
 // Combo presses a key combination (Ctrl+Alt+Delete and the like). It is
-// refused while a paste is being typed.
+// refused while a paste is being typed, and cut short by Stop.
 func (t *Typer) Combo(usages []byte) error {
 	if err := ValidCombo(usages); err != nil {
 		return err
 	}
 	t.mu.Lock()
-	if t.st.Active || t.combo {
+	if err := t.free(); err != nil {
 		t.mu.Unlock()
-		return ErrBusy
+		return err
 	}
-	t.combo = true
+	ctx, cancel := context.WithCancel(context.Background())
+	t.cancel, t.combo = cancel, true
 	t.mu.Unlock()
 	defer func() {
+		cancel()
 		t.mu.Lock()
 		t.combo = false
 		t.mu.Unlock()
 	}()
 	t.dev.ReleaseAll()
-	return pressCombo(t.dev, usages, comboHold)
+	err := pressCombo(ctx, t.dev, usages, comboHold)
+	if errors.Is(err, context.Canceled) { // only Stop does that
+		return ErrSwitching
+	}
+	return err
 }
 
 // Cancel stops the current paste (no effect if none is running).
@@ -345,11 +388,17 @@ func (t *Typer) Cancel() {
 // takes, short enough for a computer that doesn't read its keyboard.
 const stopWait = 500 * time.Millisecond
 
-// Stop ends a paste, waits until its last key is up, and releases all keys
-// and buttons. It is for the moment before the keyboard goes to another
-// computer: the rest of the text, which may be a password, must not follow.
+// Stop ends a paste or combination, waits until its last key is up, and
+// releases all keys and buttons. It is for the moment before the keyboard
+// goes to another computer: the rest of the text, which may be a password,
+// must not follow. Nothing new starts until Resume.
 func (t *Typer) Stop() {
-	t.Cancel()
+	t.mu.Lock()
+	t.stops++
+	if t.cancel != nil {
+		t.cancel()
+	}
+	t.mu.Unlock()
 	for end := time.Now().Add(stopWait); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		t.mu.Lock()
 		busy := t.st.Active || t.combo
@@ -359,6 +408,16 @@ func (t *Typer) Stop() {
 		}
 	}
 	t.dev.ReleaseAll()
+}
+
+// Resume ends a Stop: pastes and combinations may start again after d.
+func (t *Typer) Resume(d time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.stops--
+	if q := time.Now().Add(d); q.After(t.quiet) {
+		t.quiet = q
+	}
 }
 
 // Status returns the current or last paste's progress.

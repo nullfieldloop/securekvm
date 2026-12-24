@@ -22,6 +22,9 @@ See [FEATURES.md](FEATURES.md).
   ended with an error half a second into the switch.
 - GL-RM4PE: the front display's driver passes on touches.
 - GL-RM4PE: the front display can switch computers, off by default.
+- GL-RM4PE: an optional PIN for the front display. Setting it needs the web
+  password.
+- Pastes and key combinations are refused while the computer is changed.
 
 ### Building
 

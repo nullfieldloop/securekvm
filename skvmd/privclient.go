@@ -200,6 +200,11 @@ func (p *privAPI) SetScreen(c settings.ScreenConfig) error {
 	return p.c.Call("screen.set", c, nil)
 }
 
+// SetScreenPIN sets the front display's PIN, or removes it with "".
+func (p *privAPI) SetScreenPIN(pin string) error {
+	return p.c.Call("screen.pin", map[string]string{"pin": pin}, nil)
+}
+
 // SetScreenNames gives the front display the computers' names.
 func (p *privAPI) SetScreenNames(names []string) error {
 	return p.c.Call("screen.names", names, nil)

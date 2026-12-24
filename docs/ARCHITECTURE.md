@@ -244,7 +244,7 @@ the in-tree driver and `kmpp` must not be used together.
   fixed menu of combinations such as Ctrl+Alt+Delete that the browser would
   otherwise keep). Both go through the device, so network delays can't drop
   or reorder keys. Selecting another computer cancels a paste and releases all
-  keys before the switch moves.
+  keys before the switch moves, and new ones are refused until it is done.
 - Video modes: capture follows the HDMI input. skvmd reads the bridge's
   DV timings (`VIDIOC_SUBDEV_QUERY_DV_TIMINGS`) when the stream starts and
   once a second, and reopens capture and encoder when the mode changes. The
@@ -305,7 +305,7 @@ Sections:
 | Security | HTTPS certificate (CSR with an on-device key, install a certificate and key, or self-signed); HTTP→HTTPS redirect (off by default); two-factor login (QR enrollment); web password; SSH login methods (public key on, password off by default; at least one stays on), authorized keys, and the root password (also the serial-console password) |
 | Audit log | Recent security events |
 | About | Version, copyright and license, source link, credits, support link, and every component in the image with its license text (collected at build time from Buildroot `legal-info`, the kernel, Go and the vendored Go modules) |
-| System | Board, kernel version, uptime; status LED on/off (RM1PE: blue while booting, white once skvmd serves, or off); front display (RM4PE: time and date formats, brightness, dimming periods, switching by touch); firmware update (signed bundle upload); restart; reset all settings |
+| System | Board, kernel version, uptime; status LED on/off (RM1PE: blue while booting, white once skvmd serves, or off); front display (RM4PE: time and date formats, brightness, dimming periods, switching by touch, PIN); firmware update (signed bundle upload); restart; reset all settings |
 
 Changes that need re-authentication (password, two-factor) ask for the
 current password (and code) again, so a stolen session cookie is not enough.
@@ -478,6 +478,14 @@ or replaced.
   GL-RM1PE, which has no screen, swap the change the owner is confirming
   for another while the owner is pressing the button for their own; on the
   GL-RM4PE the screen shows what is being confirmed.
+- **Front display PIN (RM4PE):** an optional PIN of 4 to 8 digits for
+  switching by touch. Only the root helper has it, as a bcrypt hash
+  (`skvmd/frontpin`). After five wrong tries in a row it waits, from one minute
+  up to an hour, and a restart doesn't shorten that. A try is
+  saved to disk before it is checked, so cutting the power doesn't give a free
+  one. The PIN doesn't protect the
+  cables, the power or the reset button. Setting or removing it needs the web
+  password, and a code if two-factor login is on.
 - **Web sessions and streams:** a video, audio and keyboard/mouse stream
   belongs to the login session that opened it and ends with it: logout,
   expiry (30 minutes idle, 12 hours at most) or a password change

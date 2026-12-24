@@ -12,6 +12,7 @@ const (
 	pickerTime  = 8 * time.Second        // closes this long after the last touch
 	pickerGap   = 400 * time.Millisecond // finger off the screen before a tap counts
 	pickerPress = 2 * time.Second        // a longer press is not a tap
+	pickDone    = 2 * time.Second        // stays to show the new choice
 )
 
 // touch is a report from the panel, in page pixels. lost: reports are
@@ -25,6 +26,7 @@ type touch struct {
 type picker struct {
 	open  bool
 	until time.Time
+	show  bool // only shows what was chosen: with a PIN set, a tap needs it again
 
 	down  bool // a finger is on the screen
 	armed bool // and lifting it chooses box
@@ -66,7 +68,12 @@ func (p *picker) expire(now time.Time) {
 }
 
 // close also makes a finger that is on the screen now count for nothing.
-func (p *picker) close() { p.open, p.armed = false, false }
+func (p *picker) close() { p.open, p.show, p.armed = false, false, false }
+
+// result shows the choice for a moment.
+func (p *picker) result(now time.Time, pin bool) {
+	p.open, p.show, p.until = true, pin, now.Add(pickDone)
+}
 
 // Boxes on the page, one per port.
 const (

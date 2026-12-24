@@ -243,7 +243,15 @@ function updateDimAdd() {
   $('screen-dim').hidden = n === 0;
 }
 
+function renderPIN(s) {
+  $('pin-form').hidden = !s || !s.touch;
+  if ($('pin-form').hidden) return;
+  $('pin-state').textContent = s.pin ? 'A PIN is set.' : 'No PIN is set.';
+  $('pin-remove').hidden = !s.pin;
+}
+
 function renderScreen(s) {
+  renderPIN(s);
   const form = $('screen-form');
   form.hidden = !s || !s.present;
   if (form.hidden || form.contains(document.activeElement)) return;
@@ -299,6 +307,30 @@ $('screen-form').addEventListener('submit', async (e) => {
     document.activeElement?.blur();
     loadSettings();
   }
+});
+
+async function savePIN(pin, done) {
+  const res = await call('/api/settings/screen/pin',
+    { pin, webPassword: $('pin-pw').value, code: $('pin-code').value.trim() }, $('pin-msg'));
+  $('pin-pw').value = '';
+  $('pin-code').value = '';
+  if (!res) return;
+  $('pin-form').reset();
+  $('pin-msg').textContent = done;
+  loadSettings();
+}
+$('pin-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if ($('pin-new').value !== $('pin-again').value) {
+    $('pin-msg').textContent = 'The two PINs are not the same.';
+    return;
+  }
+  const off = $('screen-touch').checked ? '' : ' Turn on "Switch computers by touching the screen" to use it.';
+  savePIN($('pin-new').value, 'PIN set.' + off);
+});
+$('pin-remove').addEventListener('click', () => {
+  if (!$('pin-pw').reportValidity() || !$('pin-code').reportValidity()) return;
+  if (window.confirm('Remove the PIN? Anyone at the device can then switch computers.')) savePIN('', 'PIN removed.');
 });
 
 // ---- video & audio ----
@@ -590,7 +622,7 @@ function renderSecurity(s) {
   $('totp-off').hidden = s.totp;
   $('totp-on').hidden = !s.totp;
   for (const el of document.querySelectorAll('.totp-only')) el.hidden = !s.totp;
-  for (const id of ['pw-code', 'ssh-auth-code', 'root-code', 'reset-code']) $(id).required = s.totp;
+  for (const id of ['pw-code', 'ssh-auth-code', 'root-code', 'reset-code', 'pin-code']) $(id).required = s.totp;
 
   const ssh = s.ssh;
   kv($('ssh-info'), [

@@ -21,6 +21,7 @@ import (
 	"skvmd/audit"
 	"skvmd/button"
 	"skvmd/confirm"
+	"skvmd/frontpin"
 	"skvmd/hid"
 	"skvmd/led"
 	"skvmd/priv"
@@ -115,7 +116,8 @@ func privd(args []string) {
 		logger.Printf("display mode: %v", err)
 	}
 	// RM4PE front display: the boot screen until skvmd serves, then the clock.
-	front := screen.Start(logger)
+	pin := frontpin.Open(frontPINFile, logger)
+	front := screen.Start(logger, pin, event)
 
 	ledShow := func() error {
 		if statusLED == nil {
@@ -428,7 +430,7 @@ func privd(args []string) {
 
 		// Front display (RM4PE): date and time formats, backlight levels.
 		"screen.get": none(func() any {
-			return screenState{Present: front != nil, Touch: front.Touch(), Config: settings.Screen(),
+			return screenState{Present: front != nil, Touch: front.Touch(), PIN: pin.Enabled(), Config: settings.Screen(),
 				TimeFormats: settings.TimeFormats, DateFormats: settings.DateFormats,
 				Controller: front.Controller()}
 		}),
@@ -457,6 +459,21 @@ func privd(args []string) {
 			}
 			front.SetNames(names)
 			return nil, nil
+		},
+		// The PIN that opens the picker; "" removes it.
+		"screen.pin": func(raw json.RawMessage) (any, error) {
+			var a struct {
+				PIN string `json:"pin"`
+			}
+			if err := priv.Args(raw, &a); err != nil {
+				return nil, err
+			}
+			if !front.Touch() {
+				return nil, errors.New("this device has no touch display")
+			}
+			err := pin.Set(a.PIN) // validates
+			front.Refresh()
+			return nil, err
 		},
 		// Waits until someone chooses a computer there; 0 when nobody did.
 		// skvmd then switches with switch.set.
@@ -693,12 +710,16 @@ type ledState struct {
 	Enabled bool `json:"enabled"`
 }
 
+// frontPINFile holds the hash of the front display's PIN (root only).
+const frontPINFile = "/data/front-pin.json"
+
 // pickWait is how long screen.pick waits, well within the socket's limit.
 const pickWait = 30 * time.Second
 
 type screenState struct {
 	Present     bool                    `json:"present"`
 	Touch       bool                    `json:"touch"` // it can switch computers
+	PIN         bool                    `json:"pin"`   // and asks for a PIN first
 	Config      settings.ScreenConfig   `json:"config"`
 	TimeFormats []settings.FormatChoice `json:"time_formats"`
 	DateFormats []settings.FormatChoice `json:"date_formats"`

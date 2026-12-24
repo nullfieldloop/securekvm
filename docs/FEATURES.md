@@ -47,11 +47,18 @@ The settings named here are in the web page under Settings.
 
 - **Switching stops a paste.** Text that is still being typed is cancelled and
   all keys are released before the switch moves.
+- **No input during a switch.** Pastes and key combinations sent while the
+  computer is changed are refused.
 
 ## Front display (GL-RM4PE)
 
 - **Switch by touch.** The first touch shows the four computers, and a tap on
   one switches to it. It is off by default (System, Front display).
+- **PIN.** 4 to 8 digits, asked for before the computers are shown. After five
+  wrong tries in a row it waits, from one minute up to an hour, also after a
+  restart. The PIN doesn't protect the cables, the power or the reset button.
+- **Changing the PIN.** Needs the web password, and a code if two-factor login
+  is on.
 
 ## System
 

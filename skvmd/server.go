@@ -26,6 +26,7 @@ import (
 	"skvmd/auth"
 	"skvmd/certs"
 	"skvmd/enroll"
+	"skvmd/frontpin"
 	"skvmd/hid"
 	"skvmd/redirect"
 	"skvmd/settings"
@@ -147,6 +148,7 @@ func newServer(addr string, s *server) *http.Server {
 	mux.HandleFunc("POST /api/settings/display", s.requireAuth(s.handleSetDisplay))
 	mux.HandleFunc("POST /api/settings/timezone", s.requireAuth(s.handleSetTimezone))
 	mux.HandleFunc("POST /api/settings/screen", s.requireAuth(s.handleSetScreen))
+	mux.HandleFunc("POST /api/settings/screen/pin", s.requireAuth(s.handleSetScreenPIN))
 	mux.HandleFunc("POST /api/settings/led", s.requireAuth(s.handleSetLED))
 	mux.HandleFunc("POST /api/settings/restart", s.requireAuth(s.handleRestart))
 	mux.HandleFunc("POST /api/settings/reset", s.requireAuth(s.handleReset))
@@ -840,7 +842,7 @@ func (s *server) handleSetSwitch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("port must be 1 to %d", settings.SwitchPorts))
 		return
 	}
-	redetect, err := s.switchTo(req.Port)
+	redetect, err := s.switchTo(req.Port, 0)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -849,10 +851,12 @@ func (s *server) handleSetSwitch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "redetect": redetect})
 }
 
-// switchTo stops typing and connects the computer on port.
-func (s *server) switchTo(port int) (redetect bool, err error) {
+// switchTo stops typing and connects the computer on port. Pastes and key
+// combinations are refused until that is done, and for quiet more.
+func (s *server) switchTo(port int, quiet time.Duration) (redetect bool, err error) {
 	if s.typer != nil {
 		s.typer.Stop()
+		defer s.typer.Resume(quiet)
 	}
 	return s.priv.SetSwitchPort(port)
 }
@@ -873,7 +877,7 @@ func (s *server) followFront() {
 		port, err := s.priv.ScreenPick()
 		if err == nil && port != 0 {
 			s.hold.start(holdMax)
-			_, err = s.switchTo(port)
+			_, err = s.switchTo(port, holdAfter)
 			s.hold.start(holdAfter)
 			if err == nil {
 				s.audit.Record("port_switched", "", fmt.Sprintf("port %d, on the front display", port))
@@ -980,6 +984,44 @@ func (s *server) handleSetScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit.Record("settings_screen", clientAddr(r), fmt.Sprintf("time %s, date %s, brightness %d%%, dim [%s], touch to switch %s",
 		c.TimeFormat, c.DateFormat, c.Brightness, strings.Join(periods, ", "), map[bool]string{true: "on", false: "off"}[c.TouchSwitch]))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleSetScreenPIN sets or removes ("") the PIN for the front display,
+// with the web password. The PIN is never logged, and only privd keeps it,
+// as a hash.
+func (s *server) handleSetScreenPIN(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PIN         *string `json:"pin"`
+		WebPassword string  `json:"webPassword"`
+		Code        string  `json:"code"`
+	}
+	if !readJSON(w, r, 1<<10, &req) {
+		return
+	}
+	if req.PIN == nil {
+		writeErr(w, http.StatusBadRequest, "missing PIN")
+		return
+	}
+	if *req.PIN != "" { // before the authenticator code, which works only once
+		if err := frontpin.Validate(*req.PIN); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if err := s.auth.Verify(clientAddr(r), req.WebPassword, req.Code); err != nil {
+		s.credentialError(w, r, err, "front_pin")
+		return
+	}
+	if err := s.priv.SetScreenPIN(*req.PIN); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	event := "front_pin_set"
+	if *req.PIN == "" {
+		event = "front_pin_removed"
+	}
+	s.audit.Record(event, clientAddr(r), "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -1291,7 +1333,7 @@ func (s *server) handleType(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		code := http.StatusBadRequest
-		if errors.Is(err, hid.ErrBusy) {
+		if errors.Is(err, hid.ErrBusy) || errors.Is(err, hid.ErrSwitching) {
 			code = http.StatusConflict
 		}
 		writeErr(w, code, err.Error())
@@ -1326,7 +1368,7 @@ func (s *server) handleKeys(w http.ResponseWriter, r *http.Request) {
 	if err := s.typer.Combo(usages); err != nil {
 		code := http.StatusBadRequest
 		switch {
-		case errors.Is(err, hid.ErrBusy):
+		case errors.Is(err, hid.ErrBusy), errors.Is(err, hid.ErrSwitching):
 			code = http.StatusConflict
 		case hid.ValidCombo(usages) == nil:
 			code = http.StatusServiceUnavailable // the computer isn't reading input
