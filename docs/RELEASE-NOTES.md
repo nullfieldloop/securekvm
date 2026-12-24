@@ -9,6 +9,7 @@ See [FEATURES.md](FEATURES.md).
 - The web page has full screen, screenshots, names for the computers, own
   shortcuts, a UK layout for pasted text, four levels of video quality and
   scroll settings.
+- Devices also trust this fork's update signing root.
 
 ### Building
 

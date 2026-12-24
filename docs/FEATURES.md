@@ -22,8 +22,10 @@ The settings named here are in the web page under Settings.
 
 ## Known limits
 
-- This fork publishes no images and no signed updates. Build it yourself, as
-  the [README](../README.md#building-work-in-progress) describes.
+- This fork publishes no images and no signed updates yet. Build it yourself,
+  as the [README](../README.md#building-work-in-progress) describes. An image
+  from this fork trusts two signing roots: the original project's and this
+  fork's.
 - An update from the original project replaces the image, so it removes these
   features.
 - The original project's local console limit still applies: a monitor, keyboard
