@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -92,6 +93,9 @@ func parseSwitchPorts(text string) ([]SwitchPort, error) {
 	return ports, nil
 }
 
+// switchMu: one switch at a time.
+var switchMu sync.Mutex
+
 // SetSwitchPort selects port (1-4) for HDMI and USB and remembers it.
 // First it loads that computer's EDID if it differs from the loaded one
 // (display.go); redetect reports that, so the viewer expects the computer
@@ -104,6 +108,8 @@ func SetSwitchPort(port int) (redetect bool, err error) {
 	if d == "" {
 		return false, errors.New("this device has no port switch")
 	}
+	switchMu.Lock()
+	defer switchMu.Unlock()
 	redetect, err = applyEDID(port, false)
 	if err != nil {
 		return false, err

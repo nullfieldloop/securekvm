@@ -165,7 +165,9 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   time format (24 or 12 hour, with or without seconds), the date format (or
   none), the brightness, and up to eight dimming periods (from/to times and
   a level; 0% turns the backlight off). Text uses the Go fonts
-  (golang.org/x/image, BSD). Touch input is not used.
+  (golang.org/x/image, BSD). If the owner turns it on
+  (off by default), a touch shows the four computers and a tap on one switches
+  to it.
 - Screen controller keep-alive (`kernel/drivers/misc/axs15205.c`, I2C5,
   0x3b): the panel's controller (AXS15205, display and touch in one chip)
   runs firmware that watches for faults such as electrostatic discharge,
@@ -303,7 +305,7 @@ Sections:
 | Security | HTTPS certificate (CSR with an on-device key, install a certificate and key, or self-signed); HTTP→HTTPS redirect (off by default); two-factor login (QR enrollment); web password; SSH login methods (public key on, password off by default; at least one stays on), authorized keys, and the root password (also the serial-console password) |
 | Audit log | Recent security events |
 | About | Version, copyright and license, source link, credits, support link, and every component in the image with its license text (collected at build time from Buildroot `legal-info`, the kernel, Go and the vendored Go modules) |
-| System | Board, kernel version, uptime; status LED on/off (RM1PE: blue while booting, white once skvmd serves, or off); front display (RM4PE: time and date formats, brightness, dimming periods); firmware update (signed bundle upload); restart; reset all settings |
+| System | Board, kernel version, uptime; status LED on/off (RM1PE: blue while booting, white once skvmd serves, or off); front display (RM4PE: time and date formats, brightness, dimming periods, switching by touch); firmware update (signed bundle upload); restart; reset all settings |
 
 Changes that need re-authentication (password, two-factor) ask for the
 current password (and code) again, so a stolen session cookie is not enough.

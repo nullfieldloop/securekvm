@@ -252,6 +252,8 @@ function renderScreen(s) {
   fillSelect($('screen-date'), s.date_formats, c.date_format);
   $('screen-brightness').value = c.brightness;
   $('screen-brightness-out').textContent = brightnessText(c.brightness);
+  $('screen-touch-row').hidden = !s.touch;
+  $('screen-touch').checked = c.touch_switch;
   $('screen-dim').tBodies[0].replaceChildren(...(c.dim || []).map(dimRow));
   updateDimAdd();
   renderScreenController(s.controller);
@@ -289,6 +291,7 @@ $('screen-form').addEventListener('submit', async (e) => {
     time_format: $('screen-time').value,
     date_format: $('screen-date').value,
     brightness: Number($('screen-brightness').value),
+    touch_switch: $('screen-touch').checked,
     dim,
   };
   if (await call('/api/settings/screen', body, $('screen-msg'))) {

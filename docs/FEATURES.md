@@ -48,6 +48,11 @@ The settings named here are in the web page under Settings.
 - **Switching stops a paste.** Text that is still being typed is cancelled and
   all keys are released before the switch moves.
 
+## Front display (GL-RM4PE)
+
+- **Switch by touch.** The first touch shows the four computers, and a tap on
+  one switches to it. It is off by default (System, Front display).
+
 ## System
 
 - **Restart.** A button in System restarts the KVM and keeps the settings. It

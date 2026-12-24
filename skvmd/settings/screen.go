@@ -15,7 +15,8 @@ import (
 
 // Front display (RM4PE): a 640×172 screen that shows the date and time. The
 // setting holds the formats and the backlight level, with periods of the day
-// at other levels (dimmed at night, or off).
+// at other levels (dimmed at night, or off), and whether touching it switches
+// computers.
 //
 //	/data/screen.json   ScreenConfig
 var (
@@ -37,6 +38,9 @@ type ScreenConfig struct {
 	DateFormat string      `json:"date_format"`
 	Brightness int         `json:"brightness"` // percent, 0 = off
 	Dim        []DimPeriod `json:"dim"`
+	// TouchSwitch lets someone at the device pick the computer on the front
+	// display (skvmd/screen/picker.go). Off unless the owner turns it on.
+	TouchSwitch bool `json:"touch_switch"`
 }
 
 // FormatChoice is a time or date format the page offers; Example is how it
