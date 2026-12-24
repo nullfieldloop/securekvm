@@ -240,7 +240,8 @@ the in-tree driver and `kmpp` must not be used together.
   computer has read it; slow mode for BIOS screens) and **special keys** (a
   fixed menu of combinations such as Ctrl+Alt+Delete that the browser would
   otherwise keep). Both go through the device, so network delays can't drop
-  or reorder keys.
+  or reorder keys. Selecting another computer cancels a paste and releases all
+  keys before the switch moves.
 - Video modes: capture follows the HDMI input. skvmd reads the bridge's
   DV timings (`VIDIOC_SUBDEV_QUERY_DV_TIMINGS`) when the stream starts and
   once a second, and reopens capture and encoder when the mode changes. The

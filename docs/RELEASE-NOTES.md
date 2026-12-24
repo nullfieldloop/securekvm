@@ -18,6 +18,8 @@ See [FEATURES.md](FEATURES.md).
 - Phones and tablets can type with their own keyboard.
 - A relative mouse for BIOS screens and games, off by default.
 - Wake-on-LAN for one saved address per computer.
+- A switch to another computer now cancels a paste first. Before, the paste
+  ended with an error half a second into the switch.
 
 ### Building
 

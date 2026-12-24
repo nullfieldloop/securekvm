@@ -43,6 +43,11 @@ The settings named here are in the web page under Settings.
 - **Small screens.** The buttons fit in one row. On iPhones the picture fills
   the page, because Safari there has no full screen for pages.
 
+## Typing and pasting
+
+- **Switching stops a paste.** Text that is still being typed is cancelled and
+  all keys are released before the switch moves.
+
 ## System
 
 - **Restart.** A button in System restarts the KVM and keeps the settings. It

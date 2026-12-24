@@ -103,6 +103,7 @@ function switchProgress(video) {
 async function selectPort(port) {
   if (switchBusy) return;
   switchBusy = true;
+  input.releaseAll(); // held keys, and text that is still being sent, stay behind
   for (const b of $('ports').querySelectorAll('button')) b.disabled = true;
   setStatus(`switching to ${portName(port)}…`);
   beginSwitch(port);
