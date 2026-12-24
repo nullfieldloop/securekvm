@@ -208,7 +208,8 @@ async function updateFigures() {
 $('full-btn').hidden = !document.fullscreenEnabled;
 $('full-btn').addEventListener('click', async () => {
   try {
-    await $('viewer').requestFullscreen({ navigationUI: 'hide' });
+    // keyboardLock: Firefox then gives the page Esc and keys such as Ctrl+W.
+    await $('viewer').requestFullscreen({ navigationUI: 'hide', keyboardLock: 'browser' });
   } catch (e) {
     setStatus(`full screen is not available: ${e.message}`);
     return;
