@@ -198,6 +198,7 @@ function waitForIce(conn) {
 
 function stopViewer() {
   window.endSwitch?.();
+  window.coverPicture?.(false);
   input.releaseAll();
   if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
   if (pc) { pc.close(); pc = null; }
@@ -254,6 +255,7 @@ async function pollStatus() {
   lastAudio = s.audio || 'unavailable';
   renderStatus();
   window.renderSwitch?.(s.switch); // switch.js
+  window.pictureProgress?.(s.video); // viewer.js
   window.switchProgress?.(s.video);
   updateFigures().catch(() => {}); // viewer.js
 }

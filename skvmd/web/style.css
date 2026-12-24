@@ -35,9 +35,12 @@ header button { margin: 0; background: transparent; color: var(--fg); border: 1p
 pre { background: color-mix(in srgb, var(--fg) 8%, transparent); padding: .5rem .75rem; border-radius: 6px; }
 #viewer { background: #000; position: relative; flex-direction: column; align-items: stretch; justify-content: flex-start; }
 #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-.switching { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; background: rgba(0,0,0,.8); color: #fff; text-align: center; pointer-events: none; }
+.switching { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; background: #000; color: #fff; text-align: center; pointer-events: none; }
 .switching p { margin: 0; font-size: 1.1rem; }
 .switching .small { font-size: .85rem; color: #c9ced8; }
+.no-picture { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 0 1rem; background: #000; color: #fff; text-align: center; pointer-events: none; }
+.no-picture p { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.no-picture .small { font-size: .85rem; color: #c9ced8; max-width: 34rem; }
 .spinner { width: 2rem; height: 2rem; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

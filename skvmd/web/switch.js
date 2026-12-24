@@ -18,7 +18,11 @@ let lastSwitch = null;
 function renamePorts() { renderSwitch(lastSwitch); }
 
 function renderSwitch(sw) {
+  // Switched on the front display or in another browser: cover the old
+  // computer's picture here too.
+  const moved = lastSwitch?.present && sw?.present && lastSwitch.port !== sw.port;
   lastSwitch = sw;
+  if (moved && !switchBusy && !switching && !$('viewer').hidden) beginSwitch(sw.port);
   window.applyMouse?.(); // viewer.js
   window.showWake?.();
   const box = $('ports');
@@ -57,7 +61,7 @@ let switching = null; // { port, start, minMs, liveSince, timer }
 const SWITCH_MIN_MS = 2500;
 const REDETECT_MIN_MS = 6000;
 const SWITCH_STABLE_MS = 1500;
-const SWITCH_GIVE_UP_MS = 30000;
+const SWITCH_GIVE_UP_MS = 12000;
 
 function beginSwitch(port) {
   endSwitch();
@@ -88,14 +92,10 @@ function switchProgress(video) {
   if (waited >= switching.minMs && switching.liveSince && now - switching.liveSince >= SWITCH_STABLE_MS) {
     endSwitch();
   } else if (waited >= switching.minMs && target && !target.hdmi && !switching.liveSince) {
-    const port = switching.port;
-    endSwitch();
-    setStatus(`${portName(port)}: no video connected`);
+    endSwitch(); // pictureProgress (viewer.js) says that there is no picture
   } else if (waited >= SWITCH_GIVE_UP_MS) {
-    const port = switching.port;
     endSwitch();
-    setStatus(`no picture from ${portName(port)}: is it on and connected?`);
-  } else if (waited >= 10000) {
+  } else if (waited >= 6000) {
     $('switching-sub').textContent = 'Waiting for the computer to send a picture.';
   }
 }
