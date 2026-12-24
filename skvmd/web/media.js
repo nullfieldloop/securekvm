@@ -57,7 +57,7 @@ async function loadMedia() {
 
 async function attachMedia(name) {
   $('vm-msg').textContent = 'Attaching…';
-  if (await call('/api/media/attach', { name }, $('vm-msg'))) $('vm-msg').textContent = 'Attached ' + name + '.';
+  if (await call('/api/media/attach', { name }, $('vm-msg'))) said($('vm-msg'), 'Attached ' + name + '.');
   loadMedia();
 }
 
@@ -71,7 +71,8 @@ async function deleteMedia(name) {
   if (!confirm(`Delete ${name} from the KVM? This cannot be undone.`)) return;
   const r = await api('/api/media/files/' + encodeURIComponent(name), { method: 'DELETE' });
   const body = await r.json().catch(() => ({}));
-  $('vm-msg').textContent = r.ok ? 'Deleted ' + name + '.' : (body.error || 'Delete failed');
+  if (r.ok) said($('vm-msg'), 'Deleted ' + name + '.');
+  else $('vm-msg').textContent = body.error || 'Delete failed';
   loadMedia();
 }
 

@@ -46,14 +46,17 @@ const touchScreen = matchMedia('(pointer: coarse)');
 const SMART = { '‘': "'", '’': "'", '′': "'", '“': '"', '”': '"', '″': '"', '–': '-', '—': '-', '‑': '-', '−': '-', '…': '...', '\u00a0': ' ', '\u202f': ' ' };
 
 // Shows that something worked. The text goes away by itself, or when the
-// form it belongs to is changed.
-function said(el, text) {
+// form it belongs to is changed. after: what is there otherwise.
+const saidTimers = new WeakMap();
+function said(el, text, after = '') {
   el.textContent = text;
   el.dataset.said = text;
-  setTimeout(() => forget(el, text), Math.max(5000, 80 * text.length));
+  el.dataset.after = after;
+  clearTimeout(saidTimers.get(el));
+  saidTimers.set(el, setTimeout(() => forget(el, text), Math.max(5000, 80 * text.length)));
 }
 function forget(el, text) {
-  if (el.dataset.said === text && el.textContent === text) el.textContent = '';
+  if (el.dataset.said === text && el.textContent === text) el.textContent = el.dataset.after;
 }
 document.addEventListener('input', (e) => {
   for (const el of e.target.closest('form')?.querySelectorAll('[data-said]') || []) forget(el, el.dataset.said);

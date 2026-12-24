@@ -29,6 +29,7 @@ See [FEATURES.md](FEATURES.md).
 - The paste box shows how a paste ended, and is empty after each login.
 - The paste box can be moved and no longer blocks the page. Two new settings
   for the times of the front display.
+- Messages that something worked go away by themselves.
 
 ### Building
 
