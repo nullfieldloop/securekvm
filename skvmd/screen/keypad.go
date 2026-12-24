@@ -3,6 +3,8 @@
 package screen
 
 import (
+	"crypto/rand"
+	"math/big"
 	"time"
 
 	"skvmd/frontpin"
@@ -24,6 +26,7 @@ const (
 	keyEnter  = 'E'
 
 	keyCols = 6
+	keyRows = 2
 	keyX    = 162
 	keyY    = 4
 	keyStep = 80
@@ -32,22 +35,54 @@ const (
 	keyH    = keyRow - 6
 )
 
-var keys = [2][keyCols]byte{{'1', '2', '3', '4', '5', keyDelete}, {'6', '7', '8', '9', '0', keyEnter}}
+// inOrder is the usual order of the digits, read along the rows.
+const inOrder = "1234567890"
+
+// scrambled is a random order. Someone who sees where a finger goes, or the
+// marks it leaves, doesn't learn the PIN from that.
+func scrambled() string {
+	d := []byte(inOrder)
+	for i := len(d) - 1; i > 0; i-- {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			panic(err) // crypto/rand never fails
+		}
+		j := int(n.Int64())
+		d[i], d[j] = d[j], d[i]
+	}
+	return string(d)
+}
+
+// keyIn is the key in a row and column for an order of the digits, 0 for
+// none.
+func keyIn(order string, row, col int) byte {
+	i := row*(keyCols-1) + col
+	switch {
+	case col == keyCols-1 && row == 0:
+		return keyDelete
+	case col == keyCols-1:
+		return keyEnter
+	case i < len(order):
+		return order[i]
+	}
+	return 0
+}
 
 // keyAt is the key at a page position, 0 for none.
-func keyAt(x, y int) byte {
+func keyAt(order string, x, y int) byte {
 	x, y = x-keyX, y-keyY
-	if x < 0 || y < 0 || x/keyStep >= keyCols || y/keyRow >= len(keys) || x%keyStep >= keyW || y%keyRow >= keyH {
+	if x < 0 || y < 0 || x/keyStep >= keyCols || y/keyRow >= keyRows || x%keyStep >= keyW || y%keyRow >= keyH {
 		return 0
 	}
-	return keys[y/keyRow][x/keyStep]
+	return keyIn(order, y/keyRow, x/keyStep)
 }
 
 type keypad struct {
 	open   bool
 	until  time.Time
 	digits string
-	wrong  bool // the last PIN was wrong
+	wrong  bool   // the last PIN was wrong
+	order  string // of the digits; "" until mix
 
 	down, armed bool
 	key         byte
@@ -62,11 +97,11 @@ func (k *keypad) touch(t touch) (enter bool) {
 	case t.lost:
 		k.down, k.armed = false, false
 	case t.down && k.down:
-		if keyAt(t.x, t.y) != k.key {
+		if keyAt(k.order, t.x, t.y) != k.key {
 			k.armed = false
 		}
 	case t.down:
-		k.down, k.key = true, keyAt(t.x, t.y)
+		k.down, k.key = true, keyAt(k.order, t.x, t.y)
 		k.armed = k.open && quiet && k.key != 0
 		k.open, k.until = true, t.at.Add(keypadTime)
 	default:
@@ -98,7 +133,19 @@ func (k *keypad) expire(now time.Time) {
 	}
 }
 
-func (k *keypad) close() { k.open, k.armed, k.wrong, k.digits = false, false, false, "" }
+func (k *keypad) close() { k.open, k.armed, k.wrong, k.digits, k.order = false, false, false, "", "" }
+
+// mix chooses the order of the digits, once for each time the pad opens and
+// for each PIN tried. Until then no digit can be pressed.
+func (k *keypad) mix(scramble bool) {
+	switch {
+	case k.order != "":
+	case scramble:
+		k.order = scrambled()
+	default:
+		k.order = inOrder
+	}
+}
 
 // pressed is the key to show as pressed, 0 for none.
 func (k *keypad) pressed() byte {

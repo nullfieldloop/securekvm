@@ -979,8 +979,9 @@ func (s *server) handleSetScreen(w http.ResponseWriter, r *http.Request) {
 	for i, p := range c.Dim {
 		periods[i] = fmt.Sprintf("%s-%s %d%%", p.From, p.To, p.Level)
 	}
-	s.audit.Record("settings_screen", clientAddr(r), fmt.Sprintf("time %s, date %s, brightness %d%%, dim [%s], touch to switch %s",
-		c.TimeFormat, c.DateFormat, c.Brightness, strings.Join(periods, ", "), map[bool]string{true: "on", false: "off"}[c.TouchSwitch]))
+	onOff := map[bool]string{true: "on", false: "off"}
+	s.audit.Record("settings_screen", clientAddr(r), fmt.Sprintf("time %s, date %s, brightness %d%%, dim [%s], touch to switch %s, scrambled PIN keys %s",
+		c.TimeFormat, c.DateFormat, c.Brightness, strings.Join(periods, ", "), onOff[c.TouchSwitch], onOff[c.ScramblePIN]))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

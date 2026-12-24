@@ -12,10 +12,10 @@ import (
 )
 
 // at is the middle of a key.
-func at(key byte) (x, y int) {
-	for r := range keys {
-		for c, k := range keys[r] {
-			if k == key {
+func at(order string, key byte) (x, y int) {
+	for r := range keyRows {
+		for c := range keyCols {
+			if keyIn(order, r, c) == key {
 				return keyX + c*keyStep + keyW/2, keyY + r*keyRow + keyH/2
 			}
 		}
@@ -26,12 +26,16 @@ func at(key byte) (x, y int) {
 type typist struct {
 	k   keypad
 	now time.Time
+
+	scramble bool
 }
 
 func (p *typist) report(down bool, key byte, after time.Duration) bool {
 	p.now = p.now.Add(after)
-	x, y := at(key)
-	return p.k.touch(touch{down: down, x: x, y: y, at: p.now})
+	x, y := at(p.k.order, key)
+	enter := p.k.touch(touch{down: down, x: x, y: y, at: p.now})
+	p.k.mix(p.scramble)
+	return enter
 }
 
 func (p *typist) press(s string) (enter bool) {
@@ -85,11 +89,63 @@ func TestKeypad(t *testing.T) {
 	}
 }
 
+func TestScramble(t *testing.T) {
+	// Each digit lands on each place about equally often.
+	const rounds = 5000
+	var n [10][10]int
+	for range rounds {
+		o := scrambled()
+		if len(o) != 10 {
+			t.Fatalf("order %q", o)
+		}
+		for i := range 10 {
+			n[o[i]-'0'][i]++
+		}
+	}
+	for d := range n {
+		sum := 0
+		for i, c := range n[d] {
+			if sum += c; c < rounds/10*7/10 || c > rounds/10*13/10 {
+				t.Errorf("digit %d on place %d: %d times", d, i, c)
+			}
+		}
+		if sum != rounds { // missing from an order, or in it twice
+			t.Errorf("digit %d: %d times in %d orders", d, sum, rounds)
+		}
+	}
+
+	p := typist{now: t0, scramble: true}
+	orders := map[string]bool{}
+	for range 5 {
+		p.press("5")
+		o := p.k.order
+		if !p.press("2580E") || p.k.digits != "2580" {
+			t.Fatalf("digits %q", p.k.digits)
+		}
+		if p.k.order != o {
+			t.Fatal("the order changed while typing")
+		}
+		orders[o] = true
+		p.k.close()
+		p.now = p.now.Add(time.Second)
+	}
+	if len(orders) < 4 {
+		t.Fatalf("only %d orders in 5 openings", len(orders))
+	}
+	// Without an order yet, no digit can be pressed.
+	k := keypad{open: true, until: t0.Add(time.Hour)}
+	x, y := at(inOrder, '5')
+	k.touch(touch{down: true, x: x, y: y, at: t0.Add(time.Second)})
+	if k.touch(touch{x: x, y: y, at: t0.Add(1100 * time.Millisecond)}); k.digits != "" {
+		t.Fatal("a digit nobody could see")
+	}
+}
+
 func TestKeypadPage(t *testing.T) {
 	seen := map[byte]int{}
 	for y := range Height {
 		for x := range Width {
-			seen[keyAt(x, y)]++
+			seen[keyAt(inOrder, x, y)]++
 		}
 	}
 	for _, k := range []byte("0123456789DE") {
@@ -97,14 +153,14 @@ func TestKeypadPage(t *testing.T) {
 			t.Errorf("key %c has %d pixels, want %d", k, seen[k], keyW*keyH)
 		}
 	}
-	if keyAt(-1, -1) != 0 || keyAt(Width, Height) != 0 || keyAt(5000, 20) != 0 {
+	if keyAt(inOrder, -1, -1) != 0 || keyAt(inOrder, Width, Height) != 0 || keyAt(inOrder, 5000, 20) != 0 {
 		t.Error("a key outside the page")
 	}
 	dir := os.Getenv("SKVM_SCREEN_DUMP")
 	for name, img := range map[string]*image.RGBA{
-		"pin":     Keypad(3, false, '5'),
-		"pinfull": Keypad(8, false, 0),
-		"wrong":   Keypad(0, true, 0),
+		"pin":     Keypad(inOrder, 3, false, '5'),
+		"pinfull": Keypad("7304918562", 8, false, 0),
+		"wrong":   Keypad(inOrder, 0, true, 0),
 		"locked":  Locked(time.Hour),
 		"locked1": Locked(1500 * time.Millisecond),
 	} {

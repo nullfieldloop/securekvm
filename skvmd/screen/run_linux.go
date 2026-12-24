@@ -344,9 +344,10 @@ func (s *Screen) run(d panel) {
 			text = "locked\n" + (locked + time.Second - 1).Truncate(time.Second).String()
 			draw = func() error { return d.Show(ToPanel(Locked(locked))) }
 		case kp.open:
-			n, wrong, key := len(kp.digits), kp.wrong, kp.pressed()
-			text = fmt.Sprintf("keypad\n%d %v %d", n, wrong, key)
-			draw = func() error { return d.Show(ToPanel(Keypad(n, wrong, key))) }
+			kp.mix(cfg.ScramblePIN)
+			order, n, wrong, key := kp.order, len(kp.digits), kp.wrong, kp.pressed()
+			text = fmt.Sprintf("keypad\n%s %d %v %d", order, n, wrong, key)
+			draw = func() error { return d.Show(ToPanel(Keypad(order, n, wrong, key))) }
 		case !clockValid(now):
 			text = "noclock"
 			draw = func() error { return d.Show(ToPanel(Splash("Waiting for the time"))) }
@@ -439,7 +440,7 @@ func (s *Screen) run(d panel) {
 // unlock tries the PIN on the number pad, and closes it if it is right.
 func (s *Screen) unlock(kp *keypad) bool {
 	ok, wrong := s.pin.Check(kp.digits)
-	kp.digits = ""
+	kp.digits, kp.order = "", ""
 	if ok {
 		kp.close()
 		return true

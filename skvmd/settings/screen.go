@@ -41,6 +41,8 @@ type ScreenConfig struct {
 	// TouchSwitch lets someone at the device pick the computer on the front
 	// display (skvmd/screen/picker.go). Off unless the owner turns it on.
 	TouchSwitch bool `json:"touch_switch"`
+	// ScramblePIN puts the digits of its number pad in a new order each time.
+	ScramblePIN bool `json:"scramble_pin"`
 }
 
 // FormatChoice is a time or date format the page offers; Example is how it
