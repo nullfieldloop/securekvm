@@ -127,6 +127,13 @@ dialog { width: min(40rem, calc(100vw - 2rem)); padding: 1.5rem 2rem; border: 0;
 dialog::backdrop { background: rgba(0,0,0,.5); }
 dialog h2 { margin-top: 0; }
 #paste-text { width: 100%; box-sizing: border-box; padding: .55rem .65rem; font: .95rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent); border-radius: 6px; background: transparent; color: inherit; resize: vertical; }
+#paste-dlg { position: fixed; inset: auto 1rem 1rem auto; margin: 0; z-index: 20; width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; padding: 1rem 1.5rem; }
+#paste-title { cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+@media (max-width: 720px), (max-height: 500px) {
+  #paste-dlg { inset: auto .5rem .5rem .5rem; width: auto; padding: .6rem .9rem; }
+  #paste-text { height: 4.5rem; }
+  #paste-dlg p, #paste-dlg .row { margin: .3rem 0; }
+}
 #paste-dlg .row { justify-content: space-between; }
 #paste-dlg .dialog-buttons { justify-content: flex-end; }
 #paste-progress-row { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; }

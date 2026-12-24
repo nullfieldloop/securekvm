@@ -27,7 +27,7 @@ async function saveViewer(change, msgEl, done) {
   if (!data) return false;
   viewerCfg.settings = data.settings;
   renderViewer();
-  msgEl.textContent = done;
+  said(msgEl, done);
   return true;
 }
 

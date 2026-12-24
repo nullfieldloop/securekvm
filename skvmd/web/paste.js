@@ -7,7 +7,18 @@
   const text = $('paste-text');
   let poll = 0;
 
-  const normalized = () => text.value.replace(/\r\n?/g, '\n');
+  // The text as it is typed: characters the layout doesn't have are replaced
+  // by the plain ones they stand for (SMART in app.js).
+  function plain() {
+    const ok = chars.get(layout.value);
+    const swapped = new Set();
+    const s = [...text.value.replace(/\r\n?/g, '\n')].map((c) => {
+      if (!ok || ok.has(c) || !SMART[c]) return c;
+      swapped.add(c);
+      return SMART[c];
+    }).join('');
+    return { s, swapped: [...swapped] };
+  }
 
   // The layouts and the characters each can type (viewer.js).
   const layout = $('paste-layout');
@@ -36,14 +47,16 @@
   }
 
   function check() {
-    const s = normalized();
+    const { s, swapped } = plain();
     const n = [...s].length;
     $('paste-count').textContent = n === 1 ? '1 character' : `${n} characters`;
     const bad = unsupported(s);
     let err = '';
     if (n > MAX) err = `That's more than ${MAX} characters.`;
     else if (bad.length) err = `These characters can't be typed: ${bad.slice(0, 12).join(' ')}${bad.length > 12 ? ' …' : ''}`;
-    if (!poll) msg(err, !!err);
+    const name = (c) => (/\s/.test(c) ? 'special spaces' : c);
+    const as = (c) => (SMART[c] === ' ' ? 'normal ones' : SMART[c]);
+    if (!poll) msg(err || (swapped.length ? `Typed as plain characters: ${swapped.map((c) => `${name(c)} as ${as(c)}`).join(', ')}` : ''), !!err);
     $('paste-send').disabled = !!poll || n === 0 || !!err;
   }
 
@@ -92,7 +105,7 @@
   }
 
   async function send() {
-    const s = normalized();
+    const { s } = plain();
     if (!s || poll) return;
     $('paste-send').disabled = true;
     const r = await api('/api/type', {
@@ -121,12 +134,28 @@
   };
 
   $('paste-btn').addEventListener('click', () => {
-    dlg.showModal();
+    if (!dlg.open) dlg.show(); // not modal: the screen and the computers can still be clicked
     check();
     refresh();
     if (!poll) text.focus();
   });
   $('paste-close').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); dlg.close(); } });
+
+  // Drag it by its title, away from where the text should go.
+  const title = $('paste-title');
+  title.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const r = dlg.getBoundingClientRect();
+    const dx = e.clientX - r.left, dy = e.clientY - r.top;
+    title.setPointerCapture(e.pointerId);
+    title.onpointermove = (m) => {
+      const x = Math.max(0, Math.min(m.clientX - dx, window.innerWidth - r.width));
+      const y = Math.max(0, Math.min(m.clientY - dy, window.innerHeight - 60));
+      Object.assign(dlg.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
+    };
+  });
+  title.addEventListener('lostpointercapture', () => { title.onpointermove = null; });
   $('paste-send').addEventListener('click', send);
   $('paste-stop').addEventListener('click', () => api('/api/type/cancel', { method: 'POST' }).then(refresh));
   text.addEventListener('input', check);

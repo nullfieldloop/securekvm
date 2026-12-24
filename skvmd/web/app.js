@@ -15,7 +15,7 @@ function forgetTyped() {
 
 function show(id) {
   if (id === 'login') forgetTyped();
-  if (id !== 'viewer') leaveFull(); // viewer.js
+  if (id !== 'viewer') { leaveFull(); $('paste-dlg').close(); } // viewer.js
   for (const s of ['setup', 'login', 'updating', 'restarting', 'viewer', 'settings']) $(s).hidden = s !== id;
   const inApp = id === 'viewer' || id === 'settings';
   $('logout').hidden = !inApp;
@@ -40,6 +40,24 @@ function api(path, opts = {}) {
 
 // The main way to point is a finger: no click is needed first.
 const touchScreen = matchMedia('(pointer: coarse)');
+
+// Characters that phones and word processors put in, and the ones on a
+// keyboard that they stand for.
+const SMART = { '‘': "'", '’': "'", '′': "'", '“': '"', '”': '"', '″': '"', '–': '-', '—': '-', '‑': '-', '−': '-', '…': '...', '\u00a0': ' ', '\u202f': ' ' };
+
+// Shows that something worked. The text goes away by itself, or when the
+// form it belongs to is changed.
+function said(el, text) {
+  el.textContent = text;
+  el.dataset.said = text;
+  setTimeout(() => forget(el, text), Math.max(5000, 80 * text.length));
+}
+function forget(el, text) {
+  if (el.dataset.said === text && el.textContent === text) el.textContent = '';
+}
+document.addEventListener('input', (e) => {
+  for (const el of e.target.closest('form')?.querySelectorAll('[data-said]') || []) forget(el, el.dataset.said);
+});
 
 function setStatus(text) { $('status').textContent = text; }
 

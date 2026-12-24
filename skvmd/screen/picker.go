@@ -9,7 +9,6 @@ import "time"
 // chooses it. A brush against the screen, a finger that stays on it, a
 // slide or a report the controller made up doesn't switch anything.
 const (
-	pickerTime  = 8 * time.Second        // closes this long after the last touch
 	pickerGap   = 400 * time.Millisecond // finger off the screen before a tap counts
 	pickerPress = 2 * time.Second        // a longer press is not a tap
 	pickDone    = 2 * time.Second        // stays to show the new choice
@@ -35,8 +34,9 @@ type picker struct {
 	last  time.Time // last report
 }
 
-// touch handles a report and returns the chosen port, 0 for none.
-func (p *picker) touch(t touch) int {
+// touch handles a report and returns the chosen port, 0 for none. The picker
+// closes when nobody touches it for keep.
+func (p *picker) touch(t touch, keep time.Duration) int {
 	quiet := t.at.Sub(p.last) >= pickerGap
 	p.last = t.at
 	switch {
@@ -49,7 +49,7 @@ func (p *picker) touch(t touch) int {
 	case t.down:
 		p.down, p.since, p.box = true, t.at, boxAt(t.x, t.y)
 		p.armed = p.open && quiet && p.box != 0
-		p.open, p.until = true, t.at.Add(pickerTime)
+		p.open, p.until = true, t.at.Add(keep)
 	default:
 		chosen := p.down && p.armed && t.at.Sub(p.since) <= pickerPress
 		p.down, p.armed = false, false

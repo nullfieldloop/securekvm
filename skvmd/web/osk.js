@@ -263,7 +263,6 @@
   // Backspace something to delete.
   const entry = $('entry');
   const PAD = [...'\u200b'.repeat(8)];
-  const SMART = { '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-', '…': '...', '\u00a0': ' ' };
   const FIXED = { '\n': 0x28, '\t': 0x2b, ' ': 0x2c };
   const TEXT_MS = 10; // between characters: some computers miss faster ones
   let sent = PAD; // the field's characters that were dealt with

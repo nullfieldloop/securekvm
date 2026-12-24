@@ -43,7 +43,21 @@ type ScreenConfig struct {
 	TouchSwitch bool `json:"touch_switch"`
 	// ScramblePIN puts the digits of its number pad in a new order each time.
 	ScramblePIN bool `json:"scramble_pin"`
+	// PickerSeconds is how long the computers stay on the display after the
+	// last touch, 0 (as in older files) for the default.
+	PickerSeconds int `json:"picker_seconds"`
+	// PINSeconds is how long after the last touch the display works without
+	// asking for the PIN again, 0 to ask each time.
+	PINSeconds int `json:"pin_seconds"`
 }
+
+// Limits and default of those times.
+const (
+	DefaultPickerSeconds = 8
+	MinPickerSeconds     = 3
+	MaxPickerSeconds     = 60
+	MaxPINSeconds        = 300
+)
 
 // FormatChoice is a time or date format the page offers; Example is how it
 // shows 14:05:09 on Friday, 4 December 2026.
@@ -77,7 +91,8 @@ const MaxDimPeriods = 8
 
 // DefaultScreen is the setting before the owner changes it.
 func DefaultScreen() ScreenConfig {
-	return ScreenConfig{TimeFormat: "24h", DateFormat: "weekday-day-month", Brightness: 80, Dim: []DimPeriod{}}
+	return ScreenConfig{TimeFormat: "24h", DateFormat: "weekday-day-month", Brightness: 80, Dim: []DimPeriod{},
+		PickerSeconds: DefaultPickerSeconds}
 }
 
 func findFormat(list []FormatChoice, id string) (FormatChoice, bool) {
@@ -107,6 +122,12 @@ func (c ScreenConfig) Validate() error {
 	}
 	if c.Brightness < 0 || c.Brightness > 100 {
 		return errors.New("brightness must be 0 to 100%")
+	}
+	if c.PickerSeconds != 0 && (c.PickerSeconds < MinPickerSeconds || c.PickerSeconds > MaxPickerSeconds) {
+		return fmt.Errorf("the computers can stay on the display for %d to %d seconds", MinPickerSeconds, MaxPickerSeconds)
+	}
+	if c.PINSeconds < 0 || c.PINSeconds > MaxPINSeconds {
+		return fmt.Errorf("the PIN can be asked for again after 0 to %d seconds", MaxPINSeconds)
 	}
 	if len(c.Dim) > MaxDimPeriods {
 		return fmt.Errorf("at most %d dimming periods", MaxDimPeriods)
@@ -179,6 +200,9 @@ func Screen() ScreenConfig {
 	}
 	if s.Dim == nil {
 		s.Dim = []DimPeriod{}
+	}
+	if s.PickerSeconds == 0 {
+		s.PickerSeconds = DefaultPickerSeconds
 	}
 	return s
 }
