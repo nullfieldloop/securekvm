@@ -294,7 +294,7 @@ Sections:
 | Section | Settings |
 | --- | --- |
 | Video & audio | Current HDMI input mode and stream state; display mode (EDID) per computer; HDMI audio on/off (on by default; viewers unmute with the Sound button) |
-| Screen & input | Video quality; names of the computers; keeping a computer awake; relative mouse; keyboard layout for pasted text; own shortcuts; and, saved in the browser only, scrolling, the local pointer and live figures |
+| Screen & input | Video quality; names of the computers; keeping a computer awake; relative mouse; addresses for Wake-on-LAN; keyboard layout for pasted text; own shortcuts; and, saved in the browser only, scrolling, the local pointer and live figures |
 | Virtual media | Upload, list, attach (read-only), detach and delete images |
 | Network | Hostname; IPv4 DHCP or static (address/prefix, gateway); DNS servers (override DHCP). Address changes are applied on trial and revert after 120 s unless confirmed from the new address. |
 | Time | Time zone; NTP servers (NTS-authenticated defaults, or custom with optional NTS); sync status |
@@ -321,7 +321,7 @@ follows in the next section.
 | Remote terminal over the cloud (`rtty`) | A root shell reachable through a third party | SSH, key-only and off by default |
 | Built-in tunnel and mesh-VPN clients (Tailscale, ZeroTier, NetBird, Cloudflare Tunnel) | Each holds long-lived credentials on the device and an always-on outbound connection that bypasses the owner's firewall; a compromise of the provider or the account reaches the KVM | Run the VPN on a router or another machine you control |
 | Web terminal (`ttyd`) | A root shell in the browser: anyone with the web session has root | SSH, key-only and off by default |
-| Bluetooth, and Bluetooth "Fingerbot" power-button robots | A radio stack running as root that wakes up for any USB dongle, for a feature that can be done without radios | Wake-on-LAN (planned, see below); ATX power control where the hardware has it |
+| Bluetooth, and Bluetooth "Fingerbot" power-button robots | A radio stack running as root that wakes up for any USB dongle, for a feature that can be done without radios | Wake-on-LAN (see below); ATX power control where the hardware has it |
 | USB network, audio, webcam and MTP functions towards the managed computer | Each is a protocol the managed computer can speak to the KVM's kernel | Keyboard, mouse and read-only virtual media only |
 | VNC, IPMI and Redfish servers | Extra network protocols with weaker or separate authentication | The HTTPS web page only |
 | User scripts run as root at boot, scheduled reboots and cron jobs | Ready-made places for malware to persist and run | None; the root filesystem is read-only |
@@ -341,7 +341,7 @@ Features that are kept, with limits chosen for security:
 - **Special keys** (Ctrl+Alt+Delete, Alt+Tab, the Windows key and others the
   viewer's browser or computer would keep) are pressed by the device from a
   fixed menu.
-- **Wake-on-LAN** (planned) will wake one configured computer only, by a
+- **Wake-on-LAN** wakes the selected computer only, at its saved address, by a
   broadcast on the KVM's own subnet: no free-form addresses, nothing
   inbound, one narrow outbound firewall rule, and an audit entry for each
   wake. Magic packets have no authentication, so anything on that LAN could
@@ -497,7 +497,8 @@ or replaced.
 - **Network:** default-deny nftables. Inbound allows 443 (HTTPS), UDP 8443
   (WebRTC media), 80 only answered when the redirect is enabled, and 22 when
   SSH is enabled. Outbound allows only DNS, NTP, NTS key exchange (TCP 4460),
-  DHCP and WebRTC replies. The rules load before the network starts; if
+  DHCP, WebRTC replies and Wake-on-LAN (UDP port 9 to 255.255.255.255 only).
+  The rules load before the network starts; if
   they fail to load, the network stays down (fail closed).
 - **Certificates:** a self-signed certificate is generated on the device on
   first boot. Owners can have their own CA sign a request made on the device

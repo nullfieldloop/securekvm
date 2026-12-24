@@ -1,7 +1,7 @@
 'use strict';
 // Viewer settings and tools: port names, the owner's key combinations, the
 // keyboard layout, the video quality, and which computers are kept awake or
-// use the relative mouse are saved on the device (GET/POST /api/viewer); scrolling, the pointer, touch
+// use the relative mouse, and the addresses for Wake-on-LAN are saved on the device (GET/POST /api/viewer); scrolling, the pointer, touch
 // and the live figures are saved in this browser. Also full screen and
 // screenshots. Uses $, api, input, pc and renderStatus from app.js, call from
 // settings.js, TouchControl from touch.js. Names are inserted with
@@ -45,6 +45,7 @@ function renderViewer() {
   perComputer('keep-awake', 'keep_awake', 'Saved.');
   perComputer('relative-mouse', 'relative_mouse', 'Saved. The keyboard and mouse reconnect if this added or removed the second mouse.');
   applyMouse();
+  renderWake();
 
   const body = $('shortcut-table').tBodies[0];
   body.replaceChildren(...s.shortcuts.map((k, i) => {
@@ -92,9 +93,54 @@ function perComputer(id, key, done) {
 
 // The kind of mouse of the computer that is selected (also from switch.js).
 function applyMouse() {
-  const port = lastSwitch?.present ? lastSwitch.port : 1;
-  input.setRelative(!!viewerCfg?.settings.relative_mouse[port - 1]);
+  input.setRelative(!!viewerCfg?.settings.relative_mouse[selectedPort() - 1]);
 }
+// ---- Wake-on-LAN ----
+
+for (let i = 1; i <= 4; i++) {
+  const l = document.createElement('label');
+  l.htmlFor = `wake-mac-${i}`;
+  const c = document.createElement('input');
+  Object.assign(c, { id: l.htmlFor, maxLength: 24, autocomplete: 'off', spellcheck: false, placeholder: '02:00:5e:10:20:30' });
+  $('wake-macs').append(l, c);
+}
+
+function renderWake() {
+  const s = viewerCfg.settings;
+  s.wake_macs.forEach((m, i) => {
+    $(`wake-mac-${i + 1}`).value = m;
+    $('wake-macs').querySelector(`label[for="wake-mac-${i + 1}"]`).textContent = s.port_names[i] || `Computer ${i + 1}`;
+  });
+  showWake();
+}
+
+const selectedPort = () => (lastSwitch?.present ? lastSwitch.port : 1);
+
+// The button is there only while a computer with an address is selected
+// (also from switch.js).
+function showWake() {
+  const on = !$('viewer').hidden && viewerCfg?.settings.wake_macs[selectedPort() - 1];
+  $('wake-btn').hidden = !on;
+  if (on) $('wake-btn').title = `Wake ${portName(selectedPort())} over the network`;
+}
+
+$('wake-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  saveViewer({ wake_macs: [1, 2, 3, 4].map((n) => $(`wake-mac-${n}`).value) }, $('wake-msg'), 'Saved.');
+});
+
+$('wake-btn').addEventListener('click', async () => {
+  const b = $('wake-btn');
+  b.disabled = true;
+  const r = await api('/api/wake', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ port: selectedPort() }),
+  }).catch(() => null);
+  b.textContent = r?.ok ? 'Wake signal sent' : "Couldn't send it";
+  setTimeout(() => { b.textContent = 'Wake'; b.disabled = false; }, 3000);
+});
+
 input.onLockError = () => setStatus('the browser did not give the mouse to this page: wait a second, then click the screen again');
 
 function fillChoices(sel, list, label, value) {

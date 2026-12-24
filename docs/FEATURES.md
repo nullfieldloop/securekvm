@@ -28,6 +28,9 @@ The settings named here are in the web page under Settings.
 - **Keep the computer awake.** After 50 seconds without input the pointer moves
   slightly and back. It is a choice per computer, off by default, and works for
   the selected computer only. It also stops the screen from locking.
+- **Wake-on-LAN.** Save one MAC address per computer to get a Wake button for
+  the selected one. The packet goes to the KVM's own network only. It was not
+  tested with a sleeping computer yet.
 
 ## Phones and tablets
 

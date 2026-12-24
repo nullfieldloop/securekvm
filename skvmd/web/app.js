@@ -19,6 +19,7 @@ function show(id) {
   $('shot-btn').hidden = id !== 'viewer';
   $('osk-btn').hidden = id !== 'viewer';
   $('full-btn').hidden = id !== 'viewer';
+  if (id !== 'viewer') $('wake-btn').hidden = true;
   $('settings-close').hidden = id !== 'settings';
   if (id !== 'viewer') $('sound-btn').hidden = true;
   if (id !== 'viewer') $('ports').hidden = true;
