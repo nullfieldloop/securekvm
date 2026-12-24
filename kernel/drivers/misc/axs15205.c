@@ -16,8 +16,10 @@
  *   - asks the controller to report that it is alive (command 0x21), then
  *     expects an interrupt at least every MISSES checks (CHECK_MS apart);
  *   - reads every interrupt's 8-byte packet: a first byte of 0xa0, 0xb0
- *     or 0xc0 is the controller reporting a fault; touch reports are
- *     ignored (touch is not used);
+ *     or 0xc0 is the controller reporting a fault;
+ *   - passes on touch reports as an input device (one finger, in the
+ *     panel's own upright pixels), which skvmd's privileged helper reads.
+ *     The keep-alive works the same without it;
  *   - pulses the touch reset when the controller reports a fault, stops
  *     answering, or cannot be reached, backing off when resets do not
  *     bring it back. skvmd then turns the display off and on, which sets
@@ -31,6 +33,11 @@
  *   read      b5 ab a5 5a 00 00 <len, big endian> 00 00 00, then read len
  *   register  5a a5 ab b5 00 00 <len, big endian> 00 <reg> 00, then read len
  *
+ * Touch report, in the 8-byte packet (first byte 0):
+ *   1 bits 0-3 fingers, bits 4-7 zero       4 bits 0-3, 5  y (0-639)
+ *   2 bits 6-7 0 down, 1 up, 2 contact      6, 7           weight, area
+ *     bits 0-3, 3  x (0-171)
+ *
  * sysfs, root only: status ("key value" lines) for skvmd's privileged
  * helper, which shows it in the web settings and restarts the display
  * after a repair.
@@ -39,6 +46,7 @@
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
+#include <linux/input.h>
 #include <linux/interrupt.h>
 #include <linux/jiffies.h>
 #include <linux/module.h>
@@ -54,6 +62,11 @@
 #define PACKET		8
 #define REG_FW_VERSION	0x89
 #define CMD_ALIVE	0x21
+#define PANEL_W		172
+#define PANEL_H		640
+#define EVENT_UP	1
+#define EVENT_CONTACT	2
+#define TOUCH_LOST_MS	1000	/* no report for this long: the finger is up */
 #define MIN_BACKOFF_MS	2000
 #define MAX_BACKOFF_MS	(10 * 60 * 1000)
 /*
@@ -80,6 +93,11 @@ struct axs15205 {
 	const char *last_reason;
 	u8 last_code;
 	int fw;				/* firmware version, or -1 */
+	struct input_dev *input;	/* touch, or NULL */
+	bool down;
+	unsigned long last_touch;	/* jiffies */
+	unsigned int touches;
+	u8 touch_packet[PACKET];	/* the last report with a finger */
 };
 
 static int axs_send(struct axs15205 *axs, const u8 *buf, int len)
@@ -140,6 +158,42 @@ static void axs_pulse(struct axs15205 *axs)
 	axs->settled = jiffies + msecs_to_jiffies(SETTLE_MS);
 }
 
+static void axs_touch_up(struct axs15205 *axs)
+{
+	if (!axs->down)
+		return;
+	axs->down = false;
+	input_report_key(axs->input, BTN_TOUCH, 0);
+	input_sync(axs->input);
+}
+
+static void axs_touch(struct axs15205 *axs, const u8 *p)
+{
+	unsigned int fingers = p[1] & 0x0f, event = p[2] >> 6;
+	unsigned int x = (p[2] & 0x0f) << 8 | p[3];
+	unsigned int y = (p[4] & 0x0f) << 8 | p[5];
+
+	if (!axs->input || p[0] || p[1] >> 4)
+		return;		/* not a touch report */
+	if (fingers)
+		memcpy(axs->touch_packet, p, PACKET);
+	if (!fingers || event == EVENT_UP) {
+		axs_touch_up(axs);
+		return;
+	}
+	if (event > EVENT_CONTACT || x >= PANEL_W || y >= PANEL_H)
+		return;
+	axs->last_touch = jiffies;
+	input_report_abs(axs->input, ABS_X, x);
+	input_report_abs(axs->input, ABS_Y, y);
+	if (!axs->down) {
+		axs->down = true;
+		axs->touches++;
+		input_report_key(axs->input, BTN_TOUCH, 1);
+	}
+	input_sync(axs->input);
+}
+
 /*
  * Pulse the touch reset (from the work only). The interrupt is disabled
  * first, outside the lock: disable_irq() waits for a running handler,
@@ -152,6 +206,7 @@ static void axs_reset(struct axs15205 *axs, const char *reason)
 	dev_warn_ratelimited(dev, "resetting the display controller: %s\n", reason);
 	disable_irq(axs->client->irq);
 	mutex_lock(&axs->lock);
+	axs_touch_up(axs);
 	axs_pulse(axs);
 
 	/* No sign of life since the last reset: back off. */
@@ -179,6 +234,8 @@ static void axs_check(struct work_struct *work)
 	const char *reason = NULL;
 
 	mutex_lock(&axs->lock);
+	if (axs->down && time_after(jiffies, axs->last_touch + msecs_to_jiffies(TOUCH_LOST_MS)))
+		axs_touch_up(axs);
 	if (axs->reset_pending) {
 		reason = "the controller reported a fault";
 	} else if (!axs->armed) {
@@ -213,10 +270,14 @@ static irqreturn_t axs_irq(int irq, void *data)
 	axs->misses = 0;
 	axs->alive = true;
 	axs->answered = true;
-	if (!axs_read_packet(axs, p) && (p[0] == 0xa0 || p[0] == 0xb0 || p[0] == 0xc0)) {
-		axs->last_code = p[0];
-		axs->reset_pending = true;
-		mod_delayed_work(system_wq, &axs->work, 0);
+	if (!axs_read_packet(axs, p)) {
+		if (p[0] == 0xa0 || p[0] == 0xb0 || p[0] == 0xc0) {
+			axs->last_code = p[0];
+			axs->reset_pending = true;
+			mod_delayed_work(system_wq, &axs->work, 0);
+		} else {
+			axs_touch(axs, p);
+		}
 	}
 	mutex_unlock(&axs->lock);
 	return IRQ_HANDLED;
@@ -243,6 +304,9 @@ static ssize_t status_show(struct device *dev, struct device_attribute *attr, ch
 				   (long long)axs->last_repair, axs->last_reason);
 	if (axs->last_code)
 		n += sysfs_emit_at(buf, n, "last_code 0x%02x\n", axs->last_code);
+	if (axs->touches)
+		n += sysfs_emit_at(buf, n, "touches %u\ntouch_packet %*phN\n",
+				   axs->touches, PACKET, axs->touch_packet);
 	mutex_unlock(&axs->lock);
 	return n;
 }
@@ -261,6 +325,27 @@ static void axs_stop(void *data)
 	/* No new work from the interrupt, then none from the work itself. */
 	disable_irq(axs->client->irq);
 	cancel_delayed_work_sync(&axs->work);
+}
+
+/* Touch is an extra: without it the keep-alive still runs. */
+static void axs_add_input(struct axs15205 *axs)
+{
+	struct device *dev = &axs->client->dev;
+	struct input_dev *input = devm_input_allocate_device(dev);
+	int ret = -ENOMEM;
+
+	if (input) {
+		input->name = "SecureKVM front touch";
+		input->id.bustype = BUS_I2C;
+		input_set_capability(input, EV_KEY, BTN_TOUCH);
+		input_set_abs_params(input, ABS_X, 0, PANEL_W - 1, 0, 0);
+		input_set_abs_params(input, ABS_Y, 0, PANEL_H - 1, 0, 0);
+		ret = input_register_device(input);
+	}
+	if (ret)
+		dev_warn(dev, "no touch input: %d\n", ret);
+	else
+		axs->input = input;
 }
 
 static int axs15205_probe(struct i2c_client *client)
@@ -283,6 +368,8 @@ static int axs15205_probe(struct i2c_client *client)
 	axs->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
 	if (IS_ERR(axs->reset))
 		return dev_err_probe(dev, PTR_ERR(axs->reset), "reset line\n");
+	/* Before the interrupt, so it is freed after it. */
+	axs_add_input(axs);
 	/* The line is released: the controller keeps running. */
 	ret = devm_request_threaded_irq(dev, client->irq, NULL, axs_irq, IRQF_ONESHOT,
 					"axs15205", axs);

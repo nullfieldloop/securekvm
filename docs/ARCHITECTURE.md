@@ -180,7 +180,8 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   uses) and pulses the reset when the controller sends a fault code
   (0xa0, 0xb0, 0xc0), sends nothing for three checks, or does not answer
   on I2C; repeated resets that don't bring it back back off up to ten
-  minutes. Touch reports are read and dropped. The driver never writes the
+  minutes. The driver passes on the first finger as an
+  input device that only root can open. It never writes the
   controller's firmware. sysfs, root only: `status` (state, repairs, the
   last repair's time and reason, the last fault code, the firmware
   version). The root helper reads it every two seconds and, after a

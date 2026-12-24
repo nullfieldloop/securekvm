@@ -20,6 +20,7 @@ See [FEATURES.md](FEATURES.md).
 - Wake-on-LAN for one saved address per computer.
 - A switch to another computer now cancels a paste first. Before, the paste
   ended with an error half a second into the switch.
+- GL-RM4PE: the front display's driver passes on touches.
 
 ### Building
 
