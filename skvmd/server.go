@@ -842,7 +842,7 @@ func (s *server) handleSetSwitch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("port must be 1 to %d", settings.SwitchPorts))
 		return
 	}
-	redetect, err := s.switchTo(req.Port)
+	redetect, err := s.switchTo(req.Port, 0)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -851,10 +851,12 @@ func (s *server) handleSetSwitch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "redetect": redetect})
 }
 
-// switchTo stops typing and connects the computer on port.
-func (s *server) switchTo(port int) (redetect bool, err error) {
+// switchTo stops typing and connects the computer on port. Pastes and key
+// combinations are refused until that is done, and for quiet more.
+func (s *server) switchTo(port int, quiet time.Duration) (redetect bool, err error) {
 	if s.typer != nil {
 		s.typer.Stop()
+		defer s.typer.Resume(quiet)
 	}
 	return s.priv.SetSwitchPort(port)
 }
@@ -875,7 +877,7 @@ func (s *server) followFront() {
 		port, err := s.priv.ScreenPick()
 		if err == nil && port != 0 {
 			s.hold.start(holdMax)
-			_, err = s.switchTo(port)
+			_, err = s.switchTo(port, holdAfter)
 			s.hold.start(holdAfter)
 			if err == nil {
 				s.audit.Record("port_switched", "", fmt.Sprintf("port %d, on the front display", port))
@@ -1332,7 +1334,7 @@ func (s *server) handleType(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		code := http.StatusBadRequest
-		if errors.Is(err, hid.ErrBusy) {
+		if errors.Is(err, hid.ErrBusy) || errors.Is(err, hid.ErrSwitching) {
 			code = http.StatusConflict
 		}
 		writeErr(w, code, err.Error())
@@ -1367,7 +1369,7 @@ func (s *server) handleKeys(w http.ResponseWriter, r *http.Request) {
 	if err := s.typer.Combo(usages); err != nil {
 		code := http.StatusBadRequest
 		switch {
-		case errors.Is(err, hid.ErrBusy):
+		case errors.Is(err, hid.ErrBusy), errors.Is(err, hid.ErrSwitching):
 			code = http.StatusConflict
 		case hid.ValidCombo(usages) == nil:
 			code = http.StatusServiceUnavailable // the computer isn't reading input
