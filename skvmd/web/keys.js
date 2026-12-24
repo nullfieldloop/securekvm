@@ -83,7 +83,7 @@
         return;
       }
       menu.hidePopover();
-      $('screen').focus(); // carry on typing on the managed computer
+      input.focus(); // carry on typing on the managed computer
     } finally {
       btn.disabled = false;
     }
@@ -91,7 +91,7 @@
 
   // Closed without sending, in full screen: back to the managed computer.
   menu.addEventListener('toggle', (e) => {
-    if (e.newState === 'closed' && isFull()) $('screen').focus();
+    if (e.newState === 'closed' && isFull()) input.focus();
   });
 
   // Open below the Keys button that is shown, kept on screen.

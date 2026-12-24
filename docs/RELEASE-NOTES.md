@@ -15,6 +15,7 @@ See [FEATURES.md](FEATURES.md).
 - A Restart button in Settings, System, and the Keys menu in full screen.
 - Touch control, an on-screen keyboard, and a setting that keeps a computer
   awake.
+- Phones and tablets can type with their own keyboard.
 
 ### Building
 

@@ -238,7 +238,7 @@ $('full-btn').addEventListener('click', async () => {
   if (!document.fullscreenEnabled) {
     document.body.classList.add('fill');
     fullChanged();
-    $('screen').focus();
+    input.focus();
     return;
   }
   try {
@@ -248,7 +248,7 @@ $('full-btn').addEventListener('click', async () => {
     setStatus(`full screen is not available: ${e.message}`);
     return;
   }
-  $('screen').focus();
+  input.focus();
   // Chrome and Edge: Esc, Alt+Tab and the Windows key go to the page too.
   // Holding Esc leaves full screen.
   try { await navigator.keyboard?.lock?.(); } catch { /* the browser keeps those keys */ }

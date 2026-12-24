@@ -29,7 +29,10 @@ The settings named here are in the web page under Settings.
 
 - **Touch.** Tap to click, double tap, hold for a right click or a drag, two
   fingers to scroll, pinch to zoom. The picture can also work as a touchpad.
-- **On-screen keyboard.** Has the labels of the saved layout.
+- **Keyboard.** The Keyboard button opens the device's own keyboard, with a bar
+  for Esc, Tab, Ctrl, Alt, the Windows key, the arrows and F1 to F12. A
+  keyboard drawn by the page is one tap away. It has the labels of the saved
+  layout.
 - **Small screens.** The buttons fit in one row. On iPhones the picture fills
   the page, because Safari there has no full screen for pages.
 

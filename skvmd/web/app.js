@@ -5,7 +5,7 @@ let pc = null;
 let statusTimer = null;
 let lastVideo = '';
 let lastAudio = 'unavailable';
-const input = new RemoteInput($('screen'), renderStatus);
+const input = new RemoteInput($('screen'), $('entry'), renderStatus);
 
 function show(id) {
   if (id !== 'viewer') leaveFull(); // viewer.js
