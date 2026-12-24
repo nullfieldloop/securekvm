@@ -280,7 +280,8 @@ func (s *Screen) run(d panel) {
 		pk        picker
 		kp        keypad
 		pinSeen   = s.pin.Changes()
-		moving    pick // the choice skvmd is switching to
+		moving    pick      // the choice skvmd is switching to
+		used      time.Time // the last touch since the right PIN
 	)
 	for {
 		if s.checkController(d) {
@@ -295,7 +296,7 @@ func (s *Screen) run(d panel) {
 		prompt := s.prompt.Load().(string)
 		var sw settings.SwitchState
 		if n := s.pin.Changes(); n != pinSeen { // set or removed: start again
-			pinSeen = n
+			pinSeen, used = n, time.Time{}
 			pk.close()
 			kp.close()
 		}
@@ -303,7 +304,7 @@ func (s *Screen) run(d panel) {
 		if pk.expire(time.Now()); prompt != "" || !cfg.TouchSwitch || !s.ready.Load() {
 			pk.close()
 			kp.close()
-			moving = pick{}
+			moving, used = pick{}, time.Time{}
 		} else if pk.open || moving.port != 0 {
 			sw, _ = settings.Switch()
 			if moving.port != 0 && sw.Port == moving.port { // done: show it
@@ -410,7 +411,9 @@ func (s *Screen) run(d panel) {
 					pk, kp = picker{last: t.at}, keypad{last: t.at}
 					continue
 				}
-				if (!pk.open || pk.show) && s.pin.Enabled() {
+				keep := time.Duration(cfg.PickerSeconds) * time.Second
+				unlocked := t.at.Sub(used) < time.Duration(cfg.PINSeconds)*time.Second
+				if (!pk.open || pk.show) && s.pin.Enabled() && !unlocked {
 					before := kp
 					if pk.show {
 						pk.close()
@@ -419,14 +422,18 @@ func (s *Screen) run(d panel) {
 						// Nothing to type now; a touch shows how long.
 						kp = keypad{open: true, until: t.at.Add(keypadTime), last: t.at}
 					} else if kp.touch(t) && s.unlock(&kp) {
-						pk = picker{open: true, until: time.Now().Add(pickerTime), last: time.Now()}
+						used = time.Now()
+						pk = picker{open: true, until: used.Add(keep), last: used}
 					}
 					again = kp.open != before.open || kp.digits != before.digits ||
 						kp.wrong != before.wrong || kp.pressed() != before.pressed()
 					continue
 				}
+				if unlocked {
+					used = t.at
+				}
 				wasOpen := pk.open
-				if port := pk.touch(t); port != 0 {
+				if port := pk.touch(t, keep); port != 0 {
 					pk.close()
 					if cur, err := settings.Switch(); err == nil && cur.Port != port {
 						moving = pick{port, t.at}

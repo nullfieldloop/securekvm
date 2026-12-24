@@ -429,7 +429,7 @@
               <input id="root-code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6">
               <label for="root-new">New root password</label>
               <input type="password" id="root-new" autocomplete="new-password" minlength="12" maxlength="128" required>
-              <label for="root-again">Again</label>
+              <label for="root-again">Repeat the new password</label>
               <input type="password" id="root-again" autocomplete="new-password" minlength="12" maxlength="128" required>
               <span></span>
               <div class="row"><button type="submit">Set root password</button>
@@ -445,7 +445,7 @@
             <input id="pw-code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6">
             <label for="pw-new">New password</label>
             <input type="password" id="pw-new" autocomplete="new-password" minlength="12" maxlength="72" required>
-            <label for="pw-again">New password again</label>
+            <label for="pw-again">Repeat the new password</label>
             <input type="password" id="pw-again" autocomplete="new-password" minlength="12" maxlength="72" required>
             <span></span>
             <div class="row"><button type="submit">Change password</button>
@@ -493,6 +493,16 @@
               <label class="check"><input type="checkbox" id="screen-scramble"> Put the digits for the PIN in a new
                 order each time</label>
               <p class="muted small">Then nobody can tell the PIN from where you tap or from marks on the screen.</p>
+              <div class="form-grid">
+                <label for="screen-picker">Show the computers for</label>
+                <span class="row"><input type="range" id="screen-picker" min="3" max="60" step="1">
+                  <output id="screen-picker-out" for="screen-picker"></output></span>
+                <label for="screen-pin-keep">Ask for the PIN again</label>
+                <span class="row"><input type="range" id="screen-pin-keep" min="0" max="300" step="10">
+                  <output id="screen-pin-keep-out" for="screen-pin-keep"></output></span>
+              </div>
+              <p class="muted small">Both times count from the last touch. Until the PIN is needed again, anyone at the
+                device can switch.</p>
             </div>
             <h3 class="small">Dimming periods</h3>
             <p class="muted small">Other brightness levels for parts of the day, such as dimmer at night (0% turns the
@@ -517,19 +527,23 @@
 
           <form id="pin-form" autocomplete="off" hidden>
             <h3 class="small">PIN for the front display</h3>
-            <p class="muted small">With a PIN, a touch first asks for it, and again each time the four computers have
-              closed. After five wrong tries in a row it waits, from one minute up to an hour. The PIN doesn't protect
-              the cables, the power or the reset button. Setting or removing it needs the web password.</p>
+            <p class="muted small">With a PIN, a touch first asks for it. How soon it is needed again is set above.
+              After five wrong tries in a row it waits, from one minute up to an hour. The PIN doesn't protect the cables,
+              the power or the reset button.</p>
             <p id="pin-state" class="small"></p>
             <div class="form-grid">
               <label for="pin-new">New PIN (4 to 8 digits)</label>
               <input type="password" id="pin-new" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8"
                 autocomplete="off" required>
-              <label for="pin-again">Again</label>
+              <label for="pin-again">Repeat the new PIN</label>
               <input type="password" id="pin-again" inputmode="numeric" maxlength="8" autocomplete="off" required>
-              <label for="pin-pw">Web password</label>
+            </div>
+            <p class="muted small">To confirm it is you, enter the password you log in to this page with<span
+              class="totp-only"> and a code from your authenticator app</span>. Your password stays the same.</p>
+            <div class="form-grid">
+              <label for="pin-pw">Your current web password</label>
               <input type="password" id="pin-pw" autocomplete="current-password" required>
-              <label for="pin-code" class="totp-only">Authenticator code</label>
+              <label for="pin-code" class="totp-only">Your current code</label>
               <input id="pin-code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6">
             </div>
             <p class="row">
@@ -711,8 +725,9 @@
   <dialog id="paste-dlg" aria-labelledby="paste-title">
     <form id="paste-form" method="dialog">
       <h2 id="paste-title">Paste text</h2>
-      <p class="muted small">The text is typed on the managed computer with Caps Lock off. Choose the keyboard
-        layout that is set there, and click where the text should go on the screen first.</p>
+      <p class="muted small">Choose the layout that is set on the managed computer, turn its Caps Lock off and click
+        where the text should go. This window can stay open: drag it by its title. Switching computers stops the
+        typing.</p>
       <textarea id="paste-text" rows="8" spellcheck="false" autocomplete="off" aria-label="Text to type"></textarea>
       <div class="row">
         <span id="paste-count" class="muted small"></span>

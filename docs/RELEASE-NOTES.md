@@ -27,6 +27,8 @@ See [FEATURES.md](FEATURES.md).
 - Pastes and key combinations are refused while the computer is changed.
 - GL-RM4PE: the PIN's digits can get a new order each time.
 - The paste box shows how a paste ended, and is empty after each login.
+- The paste box can be moved and no longer blocks the page. Two new settings
+  for the times of the front display.
 
 ### Building
 

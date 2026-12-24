@@ -51,6 +51,9 @@ The settings named here are in the web page under Settings.
   computer is changed are refused.
 - **Fresh start.** The paste box and the other fields are empty after each
   login.
+- **Paste box.** You can move it, and use the screen and the switch while it is
+  open. Curly quotes, dashes and special spaces are typed as plain characters
+  if the layout doesn't have them.
 
 ## Front display (GL-RM4PE)
 
@@ -63,6 +66,8 @@ The settings named here are in the web page under Settings.
   is on.
 - **Mixed digits.** The number pad can use a new order each time, so marks on
   the screen don't give the PIN away.
+- **Times.** You can set how long the computers stay on the display, and how
+  soon the PIN is needed again.
 
 ## System
 

@@ -14,13 +14,15 @@ import (
 
 var t0 = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 
+const keep = 8 * time.Second
+
 // step is a report ms after the start; x < 0: the finger is up.
 type step struct{ ms, x int }
 
 func play(p *picker, steps ...step) (port, at int) {
 	for i, s := range steps {
 		t := touch{down: s.x >= 0, x: s.x, y: 80, at: t0.Add(time.Duration(s.ms) * time.Millisecond)}
-		if got := p.touch(t); got != 0 {
+		if got := p.touch(t, keep); got != 0 {
 			return got, i
 		}
 	}
@@ -54,10 +56,10 @@ func TestPicker(t *testing.T) {
 	// After the time is up, the next touch opens it again and no more.
 	var p picker
 	play(&p, step{0, b1}, step{80, -1})
-	if p.expire(t0.Add(pickerTime - time.Millisecond)); !p.open {
+	if p.expire(t0.Add(keep - time.Millisecond)); !p.open {
 		t.Error("closed too soon")
 	}
-	if p.expire(t0.Add(pickerTime)); p.open {
+	if p.expire(t0.Add(keep)); p.open {
 		t.Error("still open")
 	}
 	if port, _ := play(&p, step{9000, b2}, step{9080, -1}); port != 0 || !p.open {
@@ -72,7 +74,7 @@ func TestPicker(t *testing.T) {
 	// Reports were lost while a finger was on a box.
 	p = picker{}
 	play(&p, step{0, b1}, step{80, -1}, step{1000, b2})
-	p.touch(touch{lost: true, at: t0.Add(1010 * time.Millisecond)})
+	p.touch(touch{lost: true, at: t0.Add(1010 * time.Millisecond)}, keep)
 	if port, _ := play(&p, step{1080, -1}); port != 0 {
 		t.Errorf("chose %d after losing reports", port)
 	}
