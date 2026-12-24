@@ -89,11 +89,16 @@
     }
   }
 
-  // Open below the Keys button, kept on screen.
+  // Closed without sending, in full screen: back to the managed computer.
+  menu.addEventListener('toggle', (e) => {
+    if (e.newState === 'closed' && document.fullscreenElement) $('screen').focus();
+  });
+
+  // Open below the Keys button that is shown, kept on screen.
   menu.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
     msg.textContent = '';
-    const r = $('keys-btn').getBoundingClientRect();
+    const r = $(document.fullscreenElement ? 'full-keys' : 'keys-btn').getBoundingClientRect();
     const w = Math.min(24 * 16, window.innerWidth - 32);
     menu.style.position = 'fixed';
     menu.style.top = `${r.bottom + 6}px`;

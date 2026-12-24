@@ -9,7 +9,7 @@ const input = new RemoteInput($('screen'), renderStatus);
 
 function show(id) {
   if (id !== 'viewer' && document.fullscreenElement) document.exitFullscreen();
-  for (const s of ['setup', 'login', 'updating', 'viewer', 'settings']) $(s).hidden = s !== id;
+  for (const s of ['setup', 'login', 'updating', 'restarting', 'viewer', 'settings']) $(s).hidden = s !== id;
   const inApp = id === 'viewer' || id === 'settings';
   $('logout').hidden = !inApp;
   $('settings-btn').hidden = id !== 'viewer';

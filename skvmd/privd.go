@@ -27,6 +27,7 @@ import (
 	"skvmd/sandbox"
 	"skvmd/screen"
 	"skvmd/settings"
+	"skvmd/update"
 	"skvmd/vmedia"
 )
 
@@ -147,6 +148,24 @@ func privd(args []string) {
 				logger.Printf("settings reset: reboot: %v", err)
 			}
 		})
+	}
+	// Restart from the web page (skvmd audits it). It needs no button press: it
+	// changes nothing, and is refused during an update.
+	restart := func() error {
+		release, err := update.Claim(updateLock, updateDir)
+		if err != nil {
+			return err
+		}
+		go func() {
+			time.Sleep(time.Second) // let the page get its answer
+			logger.Print("restarting, from the web page")
+			syscall.Sync()
+			if err := exec.Command("/sbin/reboot").Run(); err != nil {
+				logger.Printf("restart: %v", err)
+				release()
+			}
+		}()
+		return nil
 	}
 	// Root-level changes wait for a short press of the reset button
 	// (skvmd/confirm): the front display says which change, the LED is blue.
@@ -334,7 +353,8 @@ func privd(args []string) {
 			front.Refresh()
 			return nil, err
 		},
-		"system": none(func() any { return settings.System() }),
+		"system":         none(func() any { return settings.System() }),
+		"system.restart": func(json.RawMessage) (any, error) { return nil, restart() },
 
 		// SSH and the root account
 		"ssh.get": none(func() any { return settings.SSH() }),

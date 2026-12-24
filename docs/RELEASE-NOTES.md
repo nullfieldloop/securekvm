@@ -12,6 +12,7 @@ See [FEATURES.md](FEATURES.md).
 - Devices also trust this fork's update signing root.
 - Small touchpad movements are added up instead of lost, and Firefox passes on
   more keys in full screen.
+- A Restart button in Settings, System, and the Keys menu in full screen.
 
 ### Building
 

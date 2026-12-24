@@ -21,6 +21,13 @@ The settings named here are in the web page under Settings.
   and live figures for bitrate, frame rate, lost packets and delay. They are
   saved in the browser only.
 
+## System
+
+- **Restart.** A button in System restarts the KVM and keeps the settings. It
+  is refused while an update is being installed or tested.
+- **Keys in full screen.** Move the pointer to the top edge for a bar with Keys
+  and Exit full screen.
+
 ## Known limits
 
 - This fork publishes no images and no signed updates yet. Build it yourself,

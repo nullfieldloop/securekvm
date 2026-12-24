@@ -88,6 +88,13 @@
     </div>
   </section>
 
+  <section id="restarting" hidden>
+    <div>
+      <h1>Restarting</h1>
+      <p id="restart-status" role="status"></p>
+    </div>
+  </section>
+
   <section id="settings" hidden>
     <div class="settings-layout">
       <nav class="settings-nav" aria-label="Settings sections">
@@ -495,6 +502,13 @@
           </div>
           <p id="fw-msg" class="muted" role="status"></p>
 
+          <h2>Restart</h2>
+          <p class="muted small">Restarts SecureKVM and keeps every setting. The connected computers keep running. Video,
+            keyboard and mouse stop for about half a minute, attached virtual media is detached, and everyone is
+            logged out.</p>
+          <p class="row"><button type="button" id="restart-btn">Restart…</button>
+            <span id="restart-msg" class="muted small" role="status"></span></p>
+
           <h2>Reset all settings</h2>
           <p class="muted small">Deletes every setting: the web password and two-factor login, SSH keys and the root
             password, network and time settings, and the HTTPS certificate. The audit log and virtual-media images
@@ -547,18 +561,22 @@
   <section id="viewer" hidden>
     <video id="screen" autoplay muted playsinline></video>
     <p id="hint" class="hint" hidden>Click the screen to use keyboard and mouse</p>
+    <div id="full-bar" class="full-bar" hidden>
+      <button type="button" id="full-keys" popovertarget="keys-menu">Keys</button>
+      <button type="button" id="full-exit">Exit full screen</button>
+    </div>
+    <!-- in here because browsers block clicks outside the full-screen element -->
+    <div id="keys-menu" popover aria-label="Send keys">
+      <p class="muted small">Keys your browser or computer would keep for itself, sent to the managed computer.</p>
+      <div id="keys-groups"></div>
+      <p id="keys-msg" class="error" role="status"></p>
+    </div>
     <div id="switching" class="switching" hidden role="status" aria-live="polite">
       <div class="spinner" aria-hidden="true"></div>
       <p id="switching-text">SecureKVM is switching sources…</p>
       <p id="switching-sub" class="small"></p>
     </div>
   </section>
-
-  <div id="keys-menu" popover aria-label="Send keys">
-    <p class="muted small">Keys your browser or computer would keep for itself, sent to the managed computer.</p>
-    <div id="keys-groups"></div>
-    <p id="keys-msg" class="error" role="status"></p>
-  </div>
 
   <dialog id="key-dlg" aria-labelledby="key-dlg-title">
     <form id="key-dlg-form">
