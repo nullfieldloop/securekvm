@@ -9,6 +9,8 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"strconv"
+	"strings"
 	"sync"
 
 	"golang.org/x/image/font"
@@ -141,6 +143,80 @@ func Clock(clock, date string) *image.RGBA {
 // says which change (privd's confirmer).
 func Confirm(summary string) *image.RGBA {
 	return page(line{"Press reset to confirm:", 40, true, fg}, line{summary, 28, false, fg})
+}
+
+// Moving says that the switch is changing over to a computer.
+func Moving(name string) *image.RGBA {
+	return page(line{"Switching to", 28, false, subtle}, line{name, 56, true, fg})
+}
+
+// Port is a computer on the picker.
+type Port struct {
+	Name      string // "" for none
+	Selected  bool
+	HDMI, USB bool // connected
+}
+
+func (p Port) status() string {
+	switch {
+	case p.Selected:
+		return "In use"
+	case p.HDMI && p.USB:
+		return "Connected"
+	case p.HDMI:
+		return "No USB"
+	case p.USB:
+		return "No video"
+	}
+	return "Not connected"
+}
+
+// Picker is the page to choose a computer: a box for each port with its
+// number, name and state. The one in use is white.
+func Picker(ports []Port) *image.RGBA {
+	img := page()
+	for i, p := range ports[:min(len(ports), boxes)] {
+		r := image.Rect(0, 0, boxW, boxH).Add(image.Pt(boxGap+i*boxStep, boxTop))
+		fill, text, note := color.RGBA{44, 48, 58, 255}, fg, subtle
+		if p.Selected {
+			fill, text, note = fg, bg, color.RGBA{60, 66, 78, 255}
+		} else if !p.HDMI && !p.USB {
+			fill, text = color.RGBA{24, 26, 32, 255}, subtle
+		}
+		draw.Draw(img, r, image.NewUniform(fill), image.Point{}, draw.Src)
+		number, status := face(true, 64), face(false, 18)
+		if p.Name == "" {
+			centred(img, r, r.Min.Y+88, number, text, strconv.Itoa(i+1))
+		} else {
+			centred(img, r, r.Min.Y+62, number, text, strconv.Itoa(i+1))
+			f, name := fitName(p.Name, boxW-12)
+			centred(img, r, r.Min.Y+100, f, text, name)
+		}
+		centred(img, r, r.Max.Y-16, status, note, p.status())
+	}
+	return img
+}
+
+func centred(img *image.RGBA, r image.Rectangle, baseline int, f font.Face, c color.RGBA, s string) {
+	w := font.MeasureString(f, s).Ceil()
+	d := font.Drawer{Dst: img, Src: image.NewUniform(c), Face: f, Dot: fixed.P(r.Min.X+(r.Dx()-w)/2, baseline)}
+	d.DrawString(s)
+}
+
+// fitName picks the size at which a name fits in w pixels, and shortens it
+// if it doesn't fit at the smallest.
+func fitName(name string, w int) (font.Face, string) {
+	fits := func(f font.Face, s string) bool { return font.MeasureString(f, s).Ceil() <= w }
+	for size := 26.0; size >= 18; size -= 2 {
+		if f := face(true, size); fits(f, name) {
+			return f, name
+		}
+	}
+	f, r := face(true, 18), []rune(name)
+	for len(r) > 1 && !fits(f, string(r)+"…") {
+		r = r[:len(r)-1]
+	}
+	return f, strings.TrimSpace(string(r)) + "…"
 }
 
 // ToPanel turns a landscape page a quarter clockwise into the panel's

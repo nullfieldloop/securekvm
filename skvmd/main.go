@@ -29,6 +29,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -204,6 +205,7 @@ func serve(args []string) {
 		logger.Fatal(err)
 	}
 	var hidDev *hid.Device
+	var hold inputHold
 	if *enableHID {
 		// privd sets up the gadget and mdev then gives the nodes to group
 		// skvm, so allow a moment; video keeps working without them.
@@ -216,7 +218,12 @@ func serve(args []string) {
 			logger.Printf("usb hid: %v (keyboard/mouse disabled)", err)
 		} else {
 			defer dev.Close()
-			hub.SetInput(func(m []byte) error { return hid.Dispatch(dev, m) }, dev.ReleaseAll)
+			hub.SetInput(func(m []byte) error {
+				if hold.on() {
+					return nil
+				}
+				return hid.Dispatch(dev, m)
+			}, dev.ReleaseAll)
 			logger.Print("usb hid: keyboard and mouse ready")
 			hidDev = dev
 			go keepAwake(dev, viewerStore, logger)
@@ -284,12 +291,17 @@ func serve(args []string) {
 		}
 		return m.String()
 	}
-	srv := newServer(*listen, &server{
+	sv := &server{
 		auth: a, hub: hub, audit: al, log: logger, certs: certStore,
 		priv: p, redirect: redir, enroll: enroll.New(), media: vmStore,
 		inputMode: inputMode, legal: legal, typer: typer,
 		viewer: viewerStore, bitrate: *bitrate, setRelative: setRelative,
-	})
+		frontTouch: p.Screen().Touch, hold: &hold,
+	}
+	if sv.frontTouch {
+		go sv.followFront()
+	}
+	srv := newServer(*listen, sv)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	go func() {
@@ -304,6 +316,21 @@ func serve(args []string) {
 	if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, errServerClosed) {
 		logger.Fatal(err)
 	}
+}
+
+// inputHold drops the viewer's keys and mouse while someone at the device
+// switches computers: whoever is typing in the viewer can't know yet, and
+// it may be a password.
+type inputHold struct{ until atomic.Pointer[time.Time] }
+
+func (h *inputHold) on() bool {
+	t := h.until.Load()
+	return t != nil && time.Now().Before(*t)
+}
+
+func (h *inputHold) start(d time.Duration) {
+	t := time.Now().Add(d) // monotonic: setting the clock doesn't matter
+	h.until.Store(&t)
 }
 
 // How long a computer that is kept awake goes without input before the

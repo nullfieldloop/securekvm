@@ -28,6 +28,7 @@ import (
 	"skvmd/screen"
 	"skvmd/settings"
 	"skvmd/update"
+	"skvmd/viewer"
 	"skvmd/vmedia"
 )
 
@@ -427,7 +428,7 @@ func privd(args []string) {
 
 		// Front display (RM4PE): date and time formats, backlight levels.
 		"screen.get": none(func() any {
-			return screenState{Present: front != nil, Config: settings.Screen(),
+			return screenState{Present: front != nil, Touch: front.Touch(), Config: settings.Screen(),
 				TimeFormats: settings.TimeFormats, DateFormats: settings.DateFormats,
 				Controller: front.Controller()}
 		}),
@@ -444,6 +445,26 @@ func privd(args []string) {
 			}
 			front.Refresh()
 			return nil, nil
+		},
+		// The computers' names, for choosing one on the front display.
+		"screen.names": func(raw json.RawMessage) (any, error) {
+			var names []string
+			if err := priv.Args(raw, &names); err != nil {
+				return nil, err
+			}
+			if err := viewer.CheckPortNames(names); err != nil {
+				return nil, err
+			}
+			front.SetNames(names)
+			return nil, nil
+		},
+		// Waits until someone chooses a computer there; 0 when nobody did.
+		// skvmd then switches with switch.set.
+		"screen.pick": func(json.RawMessage) (any, error) {
+			if !front.Touch() {
+				return nil, errors.New("this device has no touch display")
+			}
+			return front.WaitPick(pickWait), nil
 		},
 
 		// Port switch (RM4PE): which computer gets the HDMI capture and USB.
@@ -672,8 +693,12 @@ type ledState struct {
 	Enabled bool `json:"enabled"`
 }
 
+// pickWait is how long screen.pick waits, well within the socket's limit.
+const pickWait = 30 * time.Second
+
 type screenState struct {
 	Present     bool                    `json:"present"`
+	Touch       bool                    `json:"touch"` // it can switch computers
 	Config      settings.ScreenConfig   `json:"config"`
 	TimeFormats []settings.FormatChoice `json:"time_formats"`
 	DateFormats []settings.FormatChoice `json:"date_formats"`

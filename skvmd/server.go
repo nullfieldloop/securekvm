@@ -60,6 +60,9 @@ type server struct {
 	bitrate   int // the video bitrate at 1080p60 that the qualities scale
 	// setRelative adds or removes the relative mouse (USB reconnects).
 	setRelative func(on bool) error
+	// frontTouch: computers can be chosen on the front display (RM4PE)
+	frontTouch bool
+	hold       *inputHold
 	// firmwareMu: one firmware upload or install at a time
 	firmwareMu sync.Mutex
 }
@@ -809,6 +812,9 @@ func (s *server) handleSetViewer(w http.ResponseWriter, r *http.Request) {
 	if slices.Contains(changed, "quality") {
 		s.hub.Reopen()
 	}
+	if s.frontTouch && slices.Contains(changed, "port names") {
+		s.sendNames()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"settings": s.viewer.Get()})
 }
 
@@ -834,16 +840,60 @@ func (s *server) handleSetSwitch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("port must be 1 to %d", settings.SwitchPorts))
 		return
 	}
-	if s.typer != nil {
-		s.typer.Stop()
-	}
-	redetect, err := s.priv.SetSwitchPort(req.Port)
+	redetect, err := s.switchTo(req.Port)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	s.audit.Record("port_switched", clientAddr(r), fmt.Sprintf("port %d", req.Port))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "redetect": redetect})
+}
+
+// switchTo stops typing and connects the computer on port.
+func (s *server) switchTo(port int) (redetect bool, err error) {
+	if s.typer != nil {
+		s.typer.Stop()
+	}
+	return s.priv.SetSwitchPort(port)
+}
+
+// The viewer's input is dropped while the front display switches, and for
+// holdAfter more, in which the picture goes away.
+const (
+	holdAfter = 2 * time.Second
+	holdMax   = 10 * time.Second
+)
+
+// followFront switches to the computers chosen on the front display. privd
+// offers a choice only while the owner has turned that on.
+func (s *server) followFront() {
+	s.sendNames()
+	failed := false
+	for {
+		port, err := s.priv.ScreenPick()
+		if err == nil && port != 0 {
+			s.hold.start(holdMax)
+			_, err = s.switchTo(port)
+			s.hold.start(holdAfter)
+			if err == nil {
+				s.audit.Record("port_switched", "", fmt.Sprintf("port %d, on the front display", port))
+			}
+		}
+		if err != nil {
+			if !failed {
+				s.log.Printf("front display: %v", err)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		failed = err != nil
+	}
+}
+
+// sendNames gives the front display the computers' names.
+func (s *server) sendNames() {
+	if err := s.priv.SetScreenNames(s.viewer.Get().PortNames); err != nil {
+		s.log.Printf("front display: names: %v", err)
+	}
 }
 
 // handleWake sends the Wake-on-LAN packets for the computer on a port. The
@@ -928,8 +978,8 @@ func (s *server) handleSetScreen(w http.ResponseWriter, r *http.Request) {
 	for i, p := range c.Dim {
 		periods[i] = fmt.Sprintf("%s-%s %d%%", p.From, p.To, p.Level)
 	}
-	s.audit.Record("settings_screen", clientAddr(r), fmt.Sprintf("time %s, date %s, brightness %d%%, dim [%s]",
-		c.TimeFormat, c.DateFormat, c.Brightness, strings.Join(periods, ", ")))
+	s.audit.Record("settings_screen", clientAddr(r), fmt.Sprintf("time %s, date %s, brightness %d%%, dim [%s], touch to switch %s",
+		c.TimeFormat, c.DateFormat, c.Brightness, strings.Join(periods, ", "), map[bool]string{true: "on", false: "off"}[c.TouchSwitch]))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

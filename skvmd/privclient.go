@@ -199,3 +199,15 @@ func (p *privAPI) Screen() (s screenState) { p.get("screen.get", &s); return }
 func (p *privAPI) SetScreen(c settings.ScreenConfig) error {
 	return p.c.Call("screen.set", c, nil)
 }
+
+// SetScreenNames gives the front display the computers' names.
+func (p *privAPI) SetScreenNames(names []string) error {
+	return p.c.Call("screen.names", names, nil)
+}
+
+// ScreenPick waits for someone to choose a computer on the front display
+// and returns its port, 0 if nobody did for a while.
+func (p *privAPI) ScreenPick() (port int, err error) {
+	err = p.c.Call("screen.pick", nil, &port)
+	return
+}

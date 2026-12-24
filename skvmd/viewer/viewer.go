@@ -108,15 +108,24 @@ func checkName(s string) error {
 	return nil
 }
 
-// Validate checks the setting.
-func (c Config) Validate() error {
-	if len(c.PortNames) != Ports {
+// CheckPortNames checks a list of one name per port ("" for none). privd
+// checks the names for the front display with it too.
+func CheckPortNames(names []string) error {
+	if len(names) != Ports {
 		return fmt.Errorf("%d port names are needed", Ports)
 	}
-	for _, n := range c.PortNames {
+	for _, n := range names {
 		if err := checkName(n); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// Validate checks the setting.
+func (c Config) Validate() error {
+	if err := CheckPortNames(c.PortNames); err != nil {
+		return err
 	}
 	if len(c.KeepAwake) != Ports {
 		return fmt.Errorf("%d keep-awake settings are needed", Ports)

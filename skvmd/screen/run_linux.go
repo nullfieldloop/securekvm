@@ -3,6 +3,9 @@
 package screen
 
 import (
+	"fmt"
+	"image"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -17,7 +20,7 @@ import (
 
 // Screen runs the front display: the boot screen until skvmd serves and the
 // clock is set, then the date and time; the backlight follows the setting's
-// level and dimming periods.
+// level and dimming periods. Touching it can open the picker (picker.go).
 type Screen struct {
 	poke   chan struct{}
 	ready  atomic.Bool
@@ -28,7 +31,22 @@ type Screen struct {
 	ctlWoken bool   // the display was restarted to start the controller
 	mu       sync.Mutex
 	ctl      *Controller // last read
+
+	touches chan touch    // nil without touch input or a port switch
+	picks   chan pick     // the last choice, for WaitPick
+	names   []string      // the computers' names (under mu)
+	waiting chan struct{} // closed when another WaitPick takes over (under mu)
 }
+
+// pick is a computer chosen on the picker.
+type pick struct {
+	port int
+	at   time.Time
+}
+
+// pickValid: a choice skvmd didn't take in this time doesn't count any
+// more, so nothing switches long after someone touched the screen.
+const pickValid = 3 * time.Second
 
 // clockValid: before the clock is set (no RTC; NTP not synced yet) the time
 // reads 1970.
@@ -44,8 +62,34 @@ func Start(logger *log.Logger) *Screen {
 		logger.Printf("front display: %v", err)
 		return nil
 	}
-	s := &Screen{poke: make(chan struct{}, 1), log: logger, ctlPath: findController()}
+	var in io.ReadCloser
+	if sw, _ := settings.Switch(); sw.Present {
+		if in, err = openTouch(); err != nil {
+			logger.Printf("front display: %v", err)
+		}
+	}
+	return start(d, in, logger)
+}
+
+// panel is the display (drm_linux.go).
+type panel interface {
+	Show(*image.RGBA) error
+	Shown() bool
+	Restart() error
+}
+
+// start runs the display d; in is its touch input, nil for none.
+func start(d panel, in io.ReadCloser, logger *log.Logger) *Screen {
+	s := &Screen{poke: make(chan struct{}, 1), log: logger, ctlPath: findController(), picks: make(chan pick, 1)}
 	s.prompt.Store("")
+	if in != nil {
+		s.touches = make(chan touch)
+		go func() {
+			err := readTouches(in, time.Now, func(t touch) { s.touches <- t })
+			logger.Printf("front display: touch: %v", err)
+			in.Close()
+		}()
+	}
 	go s.run(d)
 	return s
 }
@@ -69,6 +113,73 @@ func (s *Screen) Prompt(summary string) {
 	}
 	s.prompt.Store(summary)
 	s.Refresh()
+}
+
+// Touch reports whether the display can be used to choose a computer.
+func (s *Screen) Touch() bool { return s != nil && s.touches != nil }
+
+// SetNames sets the names the picker shows, one per port.
+func (s *Screen) SetNames(names []string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.names = append([]string(nil), names...)
+	s.mu.Unlock()
+	s.Refresh()
+}
+
+// name is a port's name, "" if it has none.
+func (s *Screen) name(port int) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if port < 1 || port > len(s.names) {
+		return ""
+	}
+	return s.names[port-1]
+}
+
+// WaitPick waits for someone to choose a computer on the display and
+// returns its port, or 0 when timeout passes or a newer call takes over.
+// The display only asks: skvmd stops what it is typing and then switches,
+// as it does for the web page.
+func (s *Screen) WaitPick(timeout time.Duration) int {
+	me := make(chan struct{})
+	s.mu.Lock()
+	if s.waiting != nil {
+		close(s.waiting)
+	}
+	s.waiting = me
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.waiting == me {
+			s.waiting = nil
+		}
+		s.mu.Unlock()
+	}()
+	end := time.After(timeout)
+	for {
+		select {
+		case p := <-s.picks:
+			if time.Since(p.at) < pickValid {
+				return p.port
+			}
+		case <-me:
+			return 0
+		case <-end:
+			return 0
+		}
+	}
+}
+
+// choose hands a choice to WaitPick, in place of one not taken yet.
+func (s *Screen) choose(port int, now time.Time) {
+	select {
+	case <-s.picks:
+	default:
+	}
+	s.picks <- pick{port, now} // only run sends, so there is room
 }
 
 // Ready switches from the boot screen to the clock once it is set.
@@ -99,7 +210,7 @@ const controllerCheckEvery = 2 * time.Second
 // controller since the last read, the display pipeline is restarted too
 // (the panel's init sequence again), in case the controller's reset did
 // not bring the picture back by itself; it returns true then.
-func (s *Screen) checkController(d *Display) bool {
+func (s *Screen) checkController(d panel) bool {
 	if s.ctlPath == "" {
 		return false
 	}
@@ -157,12 +268,14 @@ func uptime() time.Duration {
 	return time.Duration(sec * float64(time.Second))
 }
 
-func (s *Screen) run(d *Display) {
+func (s *Screen) run(d panel) {
 	var (
 		lastText  string
 		lastLevel = -1
 		bl        = findBacklight()
 		failed    bool
+		pk        picker
+		moving    pick // the choice skvmd is switching to
 	)
 	for {
 		if s.checkController(d) {
@@ -175,6 +288,21 @@ func (s *Screen) run(d *Display) {
 			draw func() error
 		)
 		prompt := s.prompt.Load().(string)
+		var sw settings.SwitchState
+		if pk.expire(time.Now()); prompt != "" || !cfg.TouchSwitch || !s.ready.Load() {
+			pk.close()
+			moving = pick{}
+		} else if pk.open || moving.port != 0 {
+			sw, _ = settings.Switch()
+			if moving.port != 0 && sw.Port == moving.port { // done: show it
+				moving = pick{}
+				pk.open, pk.until = true, time.Now().Add(pickDone)
+			} else if moving.port != 0 && time.Since(moving.at) > pickGiveUp {
+				s.log.Printf("front display: computer %d was chosen but not switched to", moving.port)
+				moving = pick{}
+				pk.open, pk.until = true, time.Now().Add(pickDone)
+			}
+		}
 		switch {
 		case prompt != "":
 			text = "confirm\n" + prompt
@@ -182,6 +310,20 @@ func (s *Screen) run(d *Display) {
 		case !s.ready.Load():
 			text = "boot"
 			draw = func() error { return d.Show(ToPanel(Splash("Starting…"))) }
+		case moving.port != 0:
+			name := s.name(moving.port)
+			if name == "" {
+				name = "computer " + strconv.Itoa(moving.port)
+			}
+			text = "moving\n" + name
+			draw = func() error { return d.Show(ToPanel(Moving(name))) }
+		case pk.open && sw.Present:
+			ports := make([]Port, len(sw.Ports))
+			for i, p := range sw.Ports {
+				ports[i] = Port{Name: s.name(p.Port), Selected: p.Port == sw.Port, HDMI: p.HDMI, USB: p.USB}
+			}
+			text = fmt.Sprintf("picker\n%+v", ports)
+			draw = func() error { return d.Show(ToPanel(Picker(ports))) }
 		case !clockValid(now):
 			text = "noclock"
 			draw = func() error { return d.Show(ToPanel(Splash("Waiting for the time"))) }
@@ -205,7 +347,7 @@ func (s *Screen) run(d *Display) {
 		if clockValid(now) && prompt == "" {
 			level = cfg.LevelAt(now)
 		}
-		if prompt != "" && level < 50 { // readable even while dimmed or off
+		if (prompt != "" || pk.open || moving.port != 0) && level < 50 { // readable even while dimmed or off
 			level = 50
 		}
 		if level != lastLevel && bl.set(level) == nil {
@@ -220,12 +362,43 @@ func (s *Screen) run(d *Display) {
 		if s.ctlPath != "" && wait > controllerCheckEvery {
 			wait = controllerCheckEvery
 		}
-		select {
-		case <-s.poke:
-		case <-time.After(wait):
+		if pk.open {
+			wait = min(wait, max(time.Until(pk.until), 0))
 		}
+		if moving.port != 0 {
+			wait = 100 * time.Millisecond
+		}
+		timer := time.NewTimer(wait)
+		for again := false; !again; {
+			select {
+			case <-s.poke:
+				again = true
+			case <-timer.C:
+				again = true
+			case t := <-s.touches:
+				if !cfg.TouchSwitch || !s.ready.Load() || moving.port != 0 || s.prompt.Load().(string) != "" {
+					pk = picker{last: t.at}
+					continue
+				}
+				wasOpen := pk.open
+				if port := pk.touch(t); port != 0 {
+					pk.close()
+					if cur, err := settings.Switch(); err == nil && cur.Port != port {
+						moving = pick{port, t.at}
+						s.choose(port, t.at)
+					}
+				}
+				again = pk.open != wasOpen
+			}
+		}
+		timer.Stop()
 	}
 }
+
+const (
+	pickDone   = 2 * time.Second  // the picker stays to show the new choice
+	pickGiveUp = 10 * time.Second // a switch takes a second or two
+)
 
 type backlight struct {
 	path string
