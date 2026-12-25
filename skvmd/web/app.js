@@ -14,7 +14,7 @@ function forgetTyped() {
 }
 
 function show(id) {
-  if (id === 'login') forgetTyped();
+  if (id === 'login') { forgetTyped(); clearInterval(restTimer); restTimer = 0; }
   if (id !== 'viewer') { leaveFull(); $('paste-dlg').close(); } // viewer.js
   for (const s of ['setup', 'login', 'updating', 'restarting', 'viewer', 'settings']) $(s).hidden = s !== id;
   const inApp = id === 'viewer' || id === 'settings';
@@ -300,15 +300,46 @@ function reconnect(text, sub) {
   clearTimeout(dropTimer);
   clearTimeout(retryTimer);
   // In Settings: a new connection starts on the way back to the picture.
-  if ($('viewer').hidden) { stopViewer(); return; }
-  retryTimer = setTimeout(() => ($('viewer').hidden ? stopViewer() : startViewer()), RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
+  if ($('viewer').hidden) { rest(); return; }
+  retryTimer = setTimeout(() => ($('viewer').hidden ? rest() : startViewer()), RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
   sayLost(text, sub);
   dropConnection();
 }
 
+// ---- nobody looks at the page ----
+
+// After a minute in a hidden tab the video stops, and with the last viewer
+// the KVM's encoder. It starts again when the page is shown. Sound and text
+// that is being typed go on.
+const HIDDEN_MS = 60000;
+let hiddenTimer = 0;
+let restTimer = 0; // set while there is no video
+
+function hidden() {
+  if (!document.hidden || (!pc && !retryTimer)) return;
+  if (!$('screen').muted || window.isTyping()) { hiddenTimer = setTimeout(hidden, HIDDEN_MS); return; }
+  rest();
+}
+
+// Ends the video but not the login: the status asked for every two seconds
+// kept that alive, so ask for it now and then.
+function rest() {
+  const title = document.title;
+  stopViewer();
+  document.title = title;
+  clearInterval(restTimer);
+  restTimer = setInterval(async () => {
+    const r = await api('/api/status').catch(() => null);
+    if (r?.status === 401 && !($('viewer').hidden && $('settings').hidden)) show('login');
+  }, HIDDEN_MS);
+}
+
 // The phone woke up, or the network is back: don't wait for the next attempt.
 function wakeUp() {
-  if (document.hidden || $('viewer').hidden) return;
+  clearTimeout(hiddenTimer);
+  if (document.hidden) { hiddenTimer = setTimeout(hidden, HIDDEN_MS); return; }
+  if ($('viewer').hidden) return;
+  if (restTimer && !pc) { startViewer(); return; }
   if (retryTimer) { clearTimeout(retryTimer); tries = 0; startViewer(); return; }
   if (!pc) return;
   if (['disconnected', 'failed'].includes(pc.connectionState)) { tries = 0; reconnect('Connection lost'); return; }
@@ -318,6 +349,8 @@ document.addEventListener('visibilitychange', wakeUp);
 for (const t of ['online', 'pageshow']) window.addEventListener(t, wakeUp);
 
 async function startViewer() {
+  clearInterval(restTimer);
+  restTimer = 0;
   retryTimer = 0;
   window.endSwitch?.();
   dropConnection();
