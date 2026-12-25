@@ -6,6 +6,11 @@ it. It was tested on one GL-RM4PE. Nothing here was tested on a GL-RM1PE.
 
 The settings named here are in the web page under Settings.
 
+## Layout
+
+- **Lost connection.** The page says when the connection is lost, and comes
+  back by itself.
+
 ## Screen and input
 
 - **Full screen.** In Chrome and Edge, key combinations such as Alt+Tab then

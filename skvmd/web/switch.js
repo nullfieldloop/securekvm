@@ -25,6 +25,7 @@ function renderSwitch(sw) {
   if (moved && !switchBusy && !switching && !$('viewer').hidden && !lastVideo.startsWith('streaming')) beginSwitch(sw.port);
   window.applyMouse?.(); // viewer.js
   window.showWake?.();
+  window.showTitle?.();
   const box = $('ports');
   if (!sw || !sw.present || $('viewer').hidden) { box.hidden = true; return; }
   if (!box.childElementCount) {
@@ -53,8 +54,8 @@ function renderSwitch(sw) {
   box.hidden = false;
 }
 
-// While switching, the screen shows "SecureKVM is switching sources" until
-// the browser has drawn the new computer's picture. The KVM sends none of the
+// While switching, a cover says so until the browser has drawn the new
+// computer's picture. The KVM sends none of the
 // old one's after a switch. The HDMI input takes about three seconds, longer
 // when the computer's display mode (EDID) was loaded and it detects the
 // display again.
@@ -67,7 +68,7 @@ function beginSwitch(port, clicked = false) {
   endSwitch();
   clearInterval(brightTimer);
   switching = { port, start: Date.now(), liveSince: 0, timer: setInterval(pollStatus, 500), begun: performance.now(), clicked, reply: 0 };
-  $('switching-text').textContent = `SecureKVM is switching sources to ${portName(port)}…`;
+  $('switching-text').textContent = `Switching to ${portName(port)}…`;
   $('switching-sub').textContent = '';
   $('switching').hidden = false;
 }
@@ -138,7 +139,6 @@ async function selectPort(port) {
   switchBusy = true;
   input.releaseAll(); // held keys, and text that is still being sent, stay behind
   for (const b of $('ports').querySelectorAll('button')) b.disabled = true;
-  setStatus(`switching to ${portName(port)}…`);
   beginSwitch(port, true);
   try {
     const r = await api('/api/switch', {
@@ -150,7 +150,7 @@ async function selectPort(port) {
     const body = await r.json().catch(() => ({}));
     if (!r.ok) {
       endSwitch();
-      setStatus('switching failed: ' + (body.error || r.status));
+      notify(`Switching to ${portName(port)} failed: ${body.error || r.status}`);
     } else if (switching) {
       // Measured from the reply: the switch itself takes a moment.
       switching.start = Date.now();
@@ -160,6 +160,9 @@ async function selectPort(port) {
         $('switching-sub').textContent = `Waiting for ${portName(port)} to detect its display mode.`;
       }
     }
+  } catch {
+    endSwitch();
+    notify(`Switching to ${portName(port)} failed: the KVM didn't answer.`);
   } finally {
     switchBusy = false;
     pollStatus();

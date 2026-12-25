@@ -45,6 +45,7 @@ See [FEATURES.md](FEATURES.md).
 - Small fixes in Settings: a message, a time zone, and labels for screen
   readers.
 - After a failed update, the page knows if the uploaded file is gone.
+- The page says when the connection is lost, and comes back by itself.
 
 ### Building
 
