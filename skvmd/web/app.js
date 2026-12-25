@@ -64,6 +64,16 @@ document.addEventListener('input', (e) => {
 
 function setStatus(text) { $('status').textContent = text; }
 
+// Says over the picture what went wrong. The status line has no room for it:
+// the next status would replace it.
+let noticeTimer = 0;
+function notify(text) {
+  $('notice').textContent = text;
+  $('notice').hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; }, Math.max(6000, 90 * text.length));
+}
+
 function renderStatus() {
   const conn = pc ? pc.connectionState : 'closed';
   let kb = 'input: off';
@@ -172,7 +182,8 @@ $('login-form').addEventListener('submit', async (e) => {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password: $('password').value, code: $('code').value.trim() }),
-  });
+  }).catch(() => null);
+  if (!r) { $('login-error').textContent = "The KVM didn't answer. Check the connection and try again."; return; }
   $('password').value = '';
   $('code').value = '';
   if (r.ok) return init();
@@ -182,8 +193,9 @@ $('login-form').addEventListener('submit', async (e) => {
 
 $('logout').addEventListener('click', async () => {
   stopViewer();
-  await api('/api/logout', { method: 'POST' });
+  const r = await api('/api/logout', { method: 'POST' }).catch(() => null);
   show('login');
+  if (!r) $('login-error').textContent = "The KVM didn't answer, so you may still be logged in. Reload the page and log out again.";
 });
 
 function waitForIce(conn) {
@@ -198,20 +210,97 @@ function waitForIce(conn) {
 
 function stopViewer() {
   window.endSwitch?.();
+  clearTimeout(retryTimer);
+  clearTimeout(answerTimer);
+  clearTimeout(dropTimer);
+  retryTimer = 0;
+  lost = '';
+  tries = 0;
   window.coverPicture?.(false);
+  dropConnection();
+  window.showTitle?.();
+}
+
+function dropConnection() {
   input.releaseAll();
   if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
   if (pc) { pc.close(); pc = null; }
   $('screen').srcObject = null;
 }
 
+// ---- a lost connection ----
+
+// The browser takes 15 seconds or more to call a connection failed, and keeps
+// showing the last picture meanwhile. So the page also watches whether the
+// KVM answers, says when it doesn't, and tries until it is back.
+const ANSWER_MS = 5000; // no answer for this long: lost
+const DROP_MS = 3000; // the video connection may recover for this long
+const RETRY_MS = [500, 1000, 2000]; // between attempts, the last one from then on
+let lost = ''; // what the cover says
+let tries = 0;
+let retryTimer = 0;
+let answerTimer = 0;
+let dropTimer = 0;
+
+function answered() {
+  clearTimeout(answerTimer);
+  answerTimer = setTimeout(() => {
+    // A slow network may hold up the answers while the picture still moves.
+    const n = framesDrawn();
+    answerTimer = setTimeout(() => { if (framesDrawn() > n) answered(); else sayLost('Connection lost'); }, 700);
+  }, ANSWER_MS);
+}
+
+const framesDrawn = () => $('screen').getVideoPlaybackQuality?.().totalVideoFrames || 0;
+
+function sayLost(text, sub = 'Trying again…') {
+  if (!pc && !retryTimer) return; // closed meanwhile
+  lost = text;
+  window.endSwitch?.();
+  pictureLost(text, sub); // viewer.js
+}
+
+function reconnect(text, sub) {
+  clearTimeout(answerTimer);
+  clearTimeout(dropTimer);
+  clearTimeout(retryTimer);
+  // In Settings: a new connection starts on the way back to the picture.
+  if ($('viewer').hidden) { stopViewer(); return; }
+  retryTimer = setTimeout(() => ($('viewer').hidden ? stopViewer() : startViewer()), RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
+  sayLost(text, sub);
+  dropConnection();
+}
+
+// The phone woke up, or the network is back: don't wait for the next attempt.
+function wakeUp() {
+  if (document.hidden || $('viewer').hidden) return;
+  if (retryTimer) { clearTimeout(retryTimer); tries = 0; startViewer(); return; }
+  if (!pc) return;
+  if (['disconnected', 'failed'].includes(pc.connectionState)) { tries = 0; reconnect('Connection lost'); return; }
+  if (statusTimer) pollStatus(); else startViewer(); // an attempt that may hang
+}
+document.addEventListener('visibilitychange', wakeUp);
+for (const t of ['online', 'pageshow']) window.addEventListener(t, wakeUp);
+
 async function startViewer() {
-  stopViewer();
+  retryTimer = 0;
+  window.endSwitch?.();
+  dropConnection();
   show('viewer');
-  loadViewer(); // viewer.js
-  setStatus('connecting…');
   const conn = new RTCPeerConnection();
   pc = conn;
+  if (!lost) pictureLost('Connecting…', '');
+  setStatus('connecting…');
+  try {
+    await openViewer(conn);
+  } catch (e) {
+    if (pc === conn) reconnect('Connection lost');
+  }
+}
+
+// Throws if the KVM can't be reached.
+async function openViewer(conn) {
+  loadViewer().catch(() => {}); // viewer.js
   conn.addTransceiver('video', { direction: 'recvonly' });
   conn.addTransceiver('audio', { direction: 'recvonly' });
   input.attach(conn.createDataChannel('hid', { ordered: true }));
@@ -226,7 +315,10 @@ async function startViewer() {
   };
   conn.onconnectionstatechange = () => {
     if (pc !== conn) return;
-    if (conn.connectionState === 'failed') { setStatus('connection lost, retrying…'); setTimeout(startViewer, 2000); }
+    clearTimeout(dropTimer);
+    if (conn.connectionState === 'failed') reconnect('Connection lost');
+    if (conn.connectionState === 'disconnected') dropTimer = setTimeout(() => reconnect('Connection lost'), DROP_MS);
+    if (conn.connectionState === 'connected') tries = 0;
   };
   await conn.setLocalDescription(await conn.createOffer());
   await waitForIce(conn);
@@ -234,23 +326,34 @@ async function startViewer() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type: conn.localDescription.type, sdp: conn.localDescription.sdp }),
+    signal: AbortSignal.timeout(6000),
   });
+  if (pc !== conn) return;
   if (r.status === 401) { stopViewer(); return show('login'); }
   if (!r.ok) {
     const body = await r.json().catch(() => ({}));
-    setStatus('video unavailable: ' + (body.error || r.status));
+    if (pc === conn) reconnect('No picture yet', `The KVM says: ${body.error || r.status}. Trying again…`);
     return;
   }
   await conn.setRemoteDescription(await r.json());
+  if (pc !== conn) return;
   statusTimer = setInterval(pollStatus, 2000);
+  answered();
   pollStatus();
 }
 
 async function pollStatus() {
-  const r = await api('/api/status');
-  if (r.status === 401) { stopViewer(); return show('login'); }
-  if (!r.ok) return;
-  const s = await r.json();
+  const conn = pc;
+  let r, s;
+  try {
+    r = await api('/api/status', { signal: AbortSignal.timeout(ANSWER_MS) });
+    if (r.status === 401) { stopViewer(); return show('login'); }
+    if (!r.ok) return;
+    s = await r.json();
+  } catch { return; } // no answer: answerTimer says so
+  if (!conn || pc !== conn) return; // about an earlier connection
+  answered();
+  lost = '';
   lastVideo = s.video;
   lastAudio = s.audio || 'unavailable';
   renderStatus();
@@ -272,4 +375,4 @@ $('sound-btn').addEventListener('click', () => {
 $('media-btn').addEventListener('click', () => { location.hash = '#settings/media'; });
 
 // Once every script has run: they use each other's functions.
-document.addEventListener('DOMContentLoaded', () => init().catch((e) => setStatus('error: ' + e)));
+document.addEventListener('DOMContentLoaded', () => init().catch(() => { $('start-error').hidden = false; }));

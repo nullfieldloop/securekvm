@@ -17,6 +17,7 @@ async function loadMedia() {
   if (r.status === 401) { stopViewer(); show('login'); return; }
   if (!r.ok) return;
   const m = await r.json();
+  const images = m.images || []; // null when there are none
   $('vm-unavailable').hidden = m.available;
   const sp = m.space;
   kv($('vm-status'), [
@@ -26,7 +27,7 @@ async function loadMedia() {
   ]);
   $('vm-detach').hidden = !m.attached;
   $('vm-upload').disabled = !m.available || !!vmXHR;
-  $('vm-table').tBodies[0].replaceChildren(...m.images.map((img) => {
+  $('vm-table').tBodies[0].replaceChildren(...images.map((img) => {
     const tr = document.createElement('tr');
     for (const v of [img.name, img.cdrom ? 'CD/DVD' : 'Disk', fmtBytes(img.size), fmtDate(img.modified)]) {
       const td = document.createElement('td');
@@ -52,7 +53,7 @@ async function loadMedia() {
     tr.append(td);
     return tr;
   }));
-  $('vm-empty').hidden = m.images.length > 0;
+  $('vm-empty').hidden = images.length > 0;
 }
 
 async function attachMedia(name) {
