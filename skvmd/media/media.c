@@ -23,9 +23,9 @@
 #include <linux/videodev2.h>
 #include <rockchip/rk_mpi.h>
 
-/* Capture buffers. The driver keeps two, one more is being copied, and at
- * 3840x2160 one or two pictures arrive while the one before is encoded. */
-#define NBUF 6
+/* Capture buffers. The driver keeps two and one is being copied. The others
+ * last for a pause of about 100 ms at 60 Hz, when the system is busy. */
+#define NBUF 8
 #define ALIGN16(x) (((x) + 15) & ~15)
 
 struct skvm_media {
