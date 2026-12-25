@@ -46,6 +46,7 @@ function renderViewer() {
   perComputer('relative-mouse', 'relative_mouse', 'Saved. The keyboard and mouse reconnect if this added or removed the second mouse.');
   applyMouse();
   renderWake();
+  renderSaving();
 
   const body = $('shortcut-table').tBodies[0];
   body.replaceChildren(...s.shortcuts.map((k, i) => {
@@ -223,6 +224,64 @@ $('viewer-quality').addEventListener('change', async (e) => {
   }
 });
 
+// ---- saving data ----
+
+// The lowest quality, one button away: for a phone network or slow Wi-Fi. The
+// KVM has one video encoder, so it is the same for everyone who is watching,
+// and it stays until someone turns it off.
+const LOW = 'low';
+const BEFORE_KEY = 'skvm-quality-before'; // what to go back to, in this browser
+const savingData = () => viewerCfg?.settings.quality === LOW;
+
+function renderSaving() {
+  $('data-btn').setAttribute('aria-checked', String(savingData()));
+  $('data-chip').hidden = !savingData();
+  if (savingData()) $('slow').hidden = true;
+}
+
+async function saveData(on) {
+  $('slow').hidden = true;
+  if (!viewerCfg || on === savingData()) return;
+  let quality = LOW;
+  if (on) {
+    try { localStorage.setItem(BEFORE_KEY, viewerCfg.settings.quality); } catch { /* back to High then */ }
+  } else {
+    let before = null;
+    try { before = localStorage.getItem(BEFORE_KEY); } catch { /* storage is off */ }
+    quality = viewerCfg.qualities.some((q) => q.id === before && before !== LOW) ? before : 'high';
+  }
+  const msg = document.createElement('span');
+  const ok = await saveViewer({ quality }, msg, '').catch(() => { msg.textContent = "the KVM didn't answer"; });
+  if (!ok) notify(`The quality wasn't changed: ${msg.textContent}.`);
+  else if (on) notify('Saving data. The picture is less sharp for everyone who is watching.');
+  else notify(`The quality is ${viewerCfg.qualities.find((q) => q.id === quality).name} again.`);
+}
+
+$('data-btn').addEventListener('click', () => saveData(!savingData()));
+$('data-chip').addEventListener('click', () => { saveData(false); input.focus(); });
+$('slow-on').addEventListener('click', () => { saveData(true); input.focus(); });
+$('slow-no').addEventListener('click', () => { $('slow').hidden = true; input.focus(); });
+
+// Offers it, once, when data gets lost or the picture stops for some seconds.
+// These are the browser's own figures: the KVM does nothing for them.
+const SLOW_MS = 1800, SLOW_TIMES = 3, SLOW_LOST = 0.05;
+let slowPrev = null, slowRun = 0, slowAsked = false;
+
+function watchSlow(conn, video) {
+  const now = { conn, time: video.timestamp, lost: video.packetsLost, got: video.packetsReceived,
+    frames: video.framesDecoded, stops: video.freezeCount || 0 };
+  const usable = lastVideo.startsWith('streaming') && $('no-picture').hidden && !switching && !document.hidden;
+  if (!usable || slowPrev?.conn !== conn) { slowPrev = usable ? now : null; slowRun = 0; return; }
+  if (now.time - slowPrev.time < SLOW_MS) return;
+  const lost = now.lost - slowPrev.lost, all = lost + now.got - slowPrev.got;
+  const bad = (all >= 20 && lost / all > SLOW_LOST) || now.stops > slowPrev.stops || now.frames === slowPrev.frames;
+  slowPrev = now;
+  slowRun = bad ? slowRun + 1 : 0;
+  if (slowRun < SLOW_TIMES) return;
+  slowAsked = true;
+  $('slow').hidden = false;
+}
+
 $('viewer-layout').addEventListener('change', async (e) => {
   if (!await saveViewer({ layout: e.target.value }, $('viewer-layout-msg'), 'Saved.')) {
     e.target.value = viewerCfg.settings.layout;
@@ -280,13 +339,17 @@ let lastStats = null; // { conn, time, bytes, lost, received }
 // device does nothing for them.
 async function updateFigures() {
   const conn = pc;
-  if (!local.figures || !conn) { figures = ''; lastStats = null; return; }
+  if (!local.figures) { figures = ''; lastStats = null; }
+  const mayAsk = !slowAsked && viewerCfg && !savingData();
+  if (!conn || (!local.figures && !mayAsk)) return;
   let video = null, pair = null;
   for (const s of (await conn.getStats()).values()) {
     if (s.type === 'inbound-rtp' && s.kind === 'video') video = s;
     if (s.type === 'candidate-pair' && s.state === 'succeeded' && (s.nominated || !pair)) pair = s;
   }
   if (!video || pc !== conn) return;
+  if (mayAsk) watchSlow(conn, video);
+  if (!local.figures) return;
   const now = { conn, time: video.timestamp, bytes: video.bytesReceived, lost: video.packetsLost, received: video.packetsReceived };
   const prev = lastStats;
   lastStats = now;

@@ -54,7 +54,7 @@ $('more-menu').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   closeMenu($('more-menu'));
-  if (['sound-btn', 'shot-btn', 'wake-btn'].includes(b.id)) input.focus();
+  if (['data-btn', 'sound-btn', 'shot-btn', 'wake-btn'].includes(b.id)) input.focus();
 });
 
 function api(path, opts = {}) {
