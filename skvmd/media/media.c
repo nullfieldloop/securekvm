@@ -23,7 +23,9 @@
 #include <linux/videodev2.h>
 #include <rockchip/rk_mpi.h>
 
-#define NBUF 4
+/* Capture buffers. The driver keeps two, one more is being copied, and at
+ * 3840x2160 one or two pictures arrive while the one before is encoded. */
+#define NBUF 6
 #define ALIGN16(x) (((x) + 15) & ~15)
 
 struct skvm_media {
@@ -373,12 +375,76 @@ static int append_out(skvm_media *m, size_t *pos, const void *p, size_t n)
 	return 0;
 }
 
+struct captured {
+	struct v4l2_buffer b;
+	struct v4l2_plane planes[VIDEO_MAX_PLANES];
+};
+
+/* Returns 0 with a captured picture, 1 if there is none and -1 on error. */
+static int dequeue(skvm_media *m, struct captured *c)
+{
+	memset(c, 0, sizeof(*c));
+	c->b.type = m->type;
+	c->b.memory = V4L2_MEMORY_MMAP;
+	if (m->mplane) {
+		c->b.m.planes = c->planes;
+		c->b.length = 1;
+	}
+	if (xioctl(m->fd, VIDIOC_DQBUF, &c->b) < 0) {
+		if (errno == EAGAIN)
+			return 1;
+		snprintf(m->err, sizeof(m->err), "DQBUF: %s", strerror(errno));
+		return -1;
+	}
+	if (c->b.index >= (unsigned int)m->nbuf) {
+		snprintf(m->err, sizeof(m->err), "DQBUF: bad index %u", c->b.index);
+		return -1;
+	}
+	return 0;
+}
+
+static int requeue(skvm_media *m, struct captured *c)
+{
+	if (xioctl(m->fd, VIDIOC_QBUF, &c->b) < 0) {
+		snprintf(m->err, sizeof(m->err), "QBUF: %s", strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/* The newest picture that is ready. Older ones go back to the driver at once:
+ * at 3840x2160 at 30 Hz, copying and encoding take a little longer than a
+ * picture lasts, and the driver would run out of buffers. */
+static int dequeue_newest(skvm_media *m, struct captured c[2], struct captured **newest)
+{
+	int cur = 0, i, r;
+
+	r = dequeue(m, &c[cur]);
+	for (i = 1; !r && i < m->nbuf; i++) {
+		int next = dequeue(m, &c[!cur]);
+
+		if (next < 0)
+			return -1;
+		if (next)
+			break;
+		if (c[!cur].b.flags & V4L2_BUF_FLAG_ERROR) {
+			if (requeue(m, &c[!cur]))
+				return -1;
+			continue;
+		}
+		if (requeue(m, &c[cur]))
+			return -1;
+		cur = !cur;
+	}
+	*newest = &c[cur];
+	return r;
+}
+
 int skvm_media_next(skvm_media *m, int timeout_ms, int force_idr,
 		    const uint8_t **data, size_t *len, int *keyframe)
 {
 	struct pollfd pfd = { .fd = m->fd, .events = POLLIN };
-	struct v4l2_buffer b;
-	struct v4l2_plane planes[VIDEO_MAX_PLANES];
+	struct captured c[2], *in;
 	MppFrame frame = NULL;
 	MppPacket pkt = NULL;
 	size_t used, pos = 0;
@@ -394,30 +460,13 @@ int skvm_media_next(skvm_media *m, int timeout_ms, int force_idr,
 		return -1;
 	}
 
-	memset(&b, 0, sizeof(b));
-	memset(planes, 0, sizeof(planes));
-	b.type = m->type;
-	b.memory = V4L2_MEMORY_MMAP;
-	if (m->mplane) {
-		b.m.planes = planes;
-		b.length = 1;
-	}
-	if (xioctl(m->fd, VIDIOC_DQBUF, &b) < 0) {
-		if (errno == EAGAIN)
-			return 1;
-		snprintf(m->err, sizeof(m->err), "DQBUF: %s", strerror(errno));
+	r = dequeue_newest(m, c, &in);
+	if (r)
+		return r;
+	used = m->mplane ? in->planes[0].bytesused : in->b.bytesused;
+	r = (in->b.flags & V4L2_BUF_FLAG_ERROR) ? -1 : copy_frame(m, m->map[in->b.index], used);
+	if (requeue(m, in))
 		return -1;
-	}
-	if (b.index >= (unsigned int)m->nbuf) {
-		snprintf(m->err, sizeof(m->err), "DQBUF: bad index %u", b.index);
-		return -1;
-	}
-	used = m->mplane ? planes[0].bytesused : b.bytesused;
-	r = (b.flags & V4L2_BUF_FLAG_ERROR) ? -1 : copy_frame(m, m->map[b.index], used);
-	if (xioctl(m->fd, VIDIOC_QBUF, &b) < 0) {
-		snprintf(m->err, sizeof(m->err), "QBUF: %s", strerror(errno));
-		return -1;
-	}
 	if (r)
 		return 1; /* corrupt/short frame: skip it */
 
