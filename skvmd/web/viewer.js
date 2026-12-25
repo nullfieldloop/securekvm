@@ -121,10 +121,10 @@ const selectedPort = () => (lastSwitch?.present ? lastSwitch.port : 1);
 function showWake() {
   const on = !$('viewer').hidden && viewerCfg?.settings.wake_macs[selectedPort() - 1];
   $('wake-btn').hidden = !on;
-  if (on) $('wake-btn').title = `Wake ${portName(selectedPort())} over the network`;
+  if (!$('wake-btn').disabled) setLabel($('wake-btn'), `Wake ${portName(selectedPort())}`);
   const cover = $('no-picture-wake');
   cover.hidden = !on || !lastVideo.startsWith('no signal') || !!lost;
-  if (!cover.disabled) cover.textContent = `Wake ${portName(selectedPort())}`;
+  if (!cover.disabled) setLabel(cover, `Wake ${portName(selectedPort())}`);
 }
 
 $('wake-form').addEventListener('submit', (e) => {
@@ -136,15 +136,15 @@ $('wake-form').addEventListener('submit', (e) => {
 for (const id of ['wake-btn', 'no-picture-wake']) {
   $(id).addEventListener('click', async () => {
     const b = $(id);
-    const label = b.textContent;
+    const name = portName(selectedPort());
     b.disabled = true;
     const r = await api('/api/wake', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ port: selectedPort() }),
     }).catch(() => null);
-    b.textContent = r?.ok ? 'Wake signal sent' : "Couldn't send it";
-    setTimeout(() => { b.textContent = label; b.disabled = false; showWake(); }, 3000);
+    notify(r?.ok ? `Wake signal sent to ${name}.` : `The wake signal for ${name} couldn't be sent.`);
+    setTimeout(() => { b.disabled = false; showWake(); }, 3000);
   });
 }
 
@@ -154,6 +154,7 @@ function showTitle() {
   const name = pc && lastSwitch?.present ? portName(lastSwitch.port) : '';
   document.title = name ? `${name} · SecureKVM` : 'SecureKVM';
   if ($('kb-name').textContent !== name) $('kb-name').textContent = name;
+  setLabel($('settings-close'), name ? `Back to ${name}` : 'Back to the picture');
 }
 
 input.onLockError = () => notify("The browser didn't give the mouse to this page. Wait a second, then click the picture again.");
@@ -335,7 +336,9 @@ $('full-btn').addEventListener('click', async () => {
 const EDGE_PX = 3, EDGE_MS = 300, BAR_MS = 3000;
 let barTimer = 0;
 let edgeTimer = 0;
-const barInUse = () => $('full-bar').matches(':hover') || $('keys-menu').matches(':popover-open');
+// (After a tap, a button counts as hovered until the next one.)
+const canHover = matchMedia('(hover: hover)');
+const barInUse = () => (canHover.matches && $('full-bar').matches(':hover')) || $('keys-menu').matches(':popover-open');
 function showBar() {
   $('full-bar').hidden = false;
   $('full-tab').hidden = true;
@@ -359,7 +362,7 @@ $('full-exit').addEventListener('click', leaveFull);
 
 function fullChanged() {
   if (isFull()) { showBar(); return; }
-  if ($('keys-menu').matches(':popover-open')) $('keys-menu').hidePopover();
+  closeMenu($('keys-menu'));
   hideBar();
   navigator.keyboard?.unlock?.();
   input.releaseAll(); // the keys that left full screen
