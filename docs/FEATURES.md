@@ -8,6 +8,8 @@ The settings named here are in the web page under Settings.
 
 ## Layout
 
+- **One bar.** The computers and the most used tools are in one row on top.
+  Sound, Screenshot, Virtual media, Wake, Settings and Log out are under More.
 - **Lost connection.** The page says when the connection is lost, and comes
   back by itself.
 

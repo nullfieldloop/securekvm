@@ -94,14 +94,10 @@
     if (e.newState === 'closed' && isFull()) input.focus();
   });
 
-  // Open below the Keys button that is shown, kept on screen.
+  // Open below the Keys button that is shown.
   menu.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
     msg.textContent = '';
-    const r = $(isFull() ? 'full-keys' : 'keys-btn').getBoundingClientRect();
-    const w = Math.min(24 * 16, window.innerWidth - 32);
-    menu.style.position = 'fixed';
-    menu.style.top = `${r.bottom + 6}px`;
-    menu.style.left = `${Math.max(16, Math.min(r.left, window.innerWidth - w - 16))}px`;
+    placeMenu(menu, $(isFull() ? 'full-keys' : 'keys-btn'), 384); // app.js
   });
 })();
