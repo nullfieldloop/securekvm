@@ -29,9 +29,6 @@ function renderSwitch(sw) {
   const box = $('ports');
   if (!sw || !sw.present || $('viewer').hidden) { box.hidden = true; return; }
   if (!box.childElementCount) {
-    const label = document.createElement('span');
-    label.textContent = 'Computer';
-    box.append(label);
     for (const p of sw.ports) {
       const b = document.createElement('button');
       b.type = 'button';

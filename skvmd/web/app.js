@@ -18,19 +18,44 @@ function show(id) {
   if (id !== 'viewer') { leaveFull(); $('paste-dlg').close(); } // viewer.js
   for (const s of ['setup', 'login', 'updating', 'restarting', 'viewer', 'settings']) $(s).hidden = s !== id;
   const inApp = id === 'viewer' || id === 'settings';
-  $('logout').hidden = !inApp;
-  $('settings-btn').hidden = id !== 'viewer';
-  $('media-btn').hidden = id !== 'viewer';
-  $('paste-btn').hidden = id !== 'viewer';
-  $('keys-btn').hidden = id !== 'viewer';
-  $('shot-btn').hidden = id !== 'viewer';
-  $('osk-btn').hidden = id !== 'viewer';
-  $('full-btn').hidden = id !== 'viewer';
-  if (id !== 'viewer') $('wake-btn').hidden = true;
+  $('brand').hidden = inApp;
+  $('tools').hidden = id !== 'viewer';
   $('settings-close').hidden = id !== 'settings';
-  if (id !== 'viewer') $('sound-btn').hidden = true;
-  if (id !== 'viewer') $('ports').hidden = true;
+  if (id !== 'viewer') {
+    for (const b of ['wake-btn', 'sound-btn', 'ports']) $(b).hidden = true;
+    closeMenu($('more-menu'));
+  }
+  // In Settings, Log out is on the bar: More is not there.
+  if (id === 'settings') $('bar').append($('logout')); else $('status').before($('logout'));
+  showBarStatus();
+  // Back from Settings: don't wait for the next status.
+  if (id === 'viewer' && pc) { renderStatus(); renderSwitch(lastSwitch); }
 }
+
+// The text of a button that also has an icon.
+function setLabel(btn, text) { btn.querySelector('span').textContent = text; }
+
+// ---- menus ----
+
+function closeMenu(menu) { if (menu.matches(':popover-open')) menu.hidePopover(); }
+
+// Opens a menu below its button, kept on the screen. width: as in style.css.
+function placeMenu(menu, btn, width) {
+  const r = btn.getBoundingClientRect();
+  const w = Math.min(width, window.innerWidth - 16);
+  menu.style.top = `${r.bottom + 4}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+  menu.style.maxHeight = `${window.innerHeight - r.bottom - 12}px`;
+}
+
+$('more-menu').addEventListener('beforetoggle', (e) => { if (e.newState === 'open') placeMenu($('more-menu'), $('more-btn'), 272); });
+// A choice closes the menu, and typing goes on at the computer.
+$('more-menu').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  closeMenu($('more-menu'));
+  if (['sound-btn', 'shot-btn', 'wake-btn'].includes(b.id)) input.focus();
+});
 
 function api(path, opts = {}) {
   opts.credentials = 'same-origin';
@@ -80,8 +105,8 @@ function renderStatus() {
   // The relative mouse needs the browser's own pointer out of the way.
   const free = input.relative && !input.locked() && !touchScreen.matches;
   if (input.ready()) {
-    if (!input.active) kb = touchScreen.matches ? 'keyboard and mouse: ready' : 'keyboard and mouse: click the screen';
-    else kb = free ? 'keyboard: active, mouse: click the screen' : 'keyboard and mouse: active';
+    if (!input.active) kb = touchScreen.matches ? 'keyboard and mouse: ready' : 'keyboard and mouse: click the picture';
+    else kb = free ? 'keyboard: active, mouse: click the picture' : 'keyboard and mouse: active';
     if (input.relative) kb += ' (relative mouse)';
   }
   let snd = '';
@@ -91,11 +116,21 @@ function renderStatus() {
   setStatus(`video: ${lastVideo || '…'}${fig}${snd} · connection: ${conn} · ${kb}`);
   const btn = $('sound-btn');
   btn.hidden = $('viewer').hidden || lastAudio === 'unavailable' || lastAudio === 'off';
-  btn.textContent = $('screen').muted ? 'Sound off' : 'Sound on';
-  btn.setAttribute('aria-pressed', String(!$('screen').muted));
+  setLabel(btn, $('screen').muted ? 'Turn sound on' : 'Turn sound off');
+  showBarStatus();
   $('hint').hidden = !input.ready() || (input.active && !free) || touchScreen.matches;
   $('hint').textContent = input.relative
-    ? 'Click the screen to use keyboard and mouse. Esc gives the mouse back.' : 'Click the screen to use keyboard and mouse';
+    ? 'Click the picture to use keyboard and mouse. Esc gives the mouse back.' : 'Click the picture to use keyboard and mouse';
+}
+
+// The short form of the status, on the bar. The live figures, if chosen, get
+// a line of their own in windows where the bar has no room (style.css).
+function showBarStatus() {
+  const off = $('viewer').hidden;
+  const mode = lastVideo.match(/^streaming · (.+) at (.+)$/);
+  $('bar-status').textContent = off ? '' : figures || (mode ? `${mode[1]}, ${mode[2]}` : '');
+  $('figures-line').hidden = off || !figures;
+  $('figures-line').textContent = figures;
 }
 
 async function init() {

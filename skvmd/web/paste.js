@@ -71,7 +71,7 @@
     $('paste-slow').disabled = active;
     layout.disabled = active;
     const pct = st.total ? Math.floor((100 * st.done) / st.total) : 0;
-    $('paste-btn').textContent = active ? `Typing… ${pct}%` : 'Paste text';
+    setLabel($('paste-btn'), active ? `Typing… ${pct}%` : 'Paste text');
     if (active) msg('Typing. Keep your hands off the keyboard on the screen until it finishes.');
   }
 
