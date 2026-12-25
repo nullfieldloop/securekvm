@@ -193,7 +193,16 @@ func serve(args []string) {
 		if *bridge == "" {
 			return media.Open(*video, fixed.Width, fixed.Height, fixed.FPS(), viewerStore.Bitrate(*bitrate))
 		}
-		return media.OpenFollower(*video, *bridge, fixed, viewerStore.Bitrate(*bitrate))
+		f, err := media.OpenFollower(*video, *bridge, fixed, viewerStore.Bitrate(*bitrate))
+		if err != nil {
+			return nil, err
+		}
+		how := "copied for the encoder"
+		if f.Direct() {
+			how = "read by the encoder without a copy"
+		}
+		logger.Printf("video: capturing %s, pictures %s", f.Mode(), how)
+		return f, nil
 	}
 	hub, err := stream.NewHub(open, *udpPort, logger)
 	if err == nil && *audioCard >= 0 {

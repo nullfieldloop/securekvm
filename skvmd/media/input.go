@@ -174,6 +174,9 @@ func (f *Follower) Mode() Mode { return f.mode }
 // Describe is shown in the viewer's status line.
 func (f *Follower) Describe() string { return f.mode.String() }
 
+// Direct is Encoder.Direct, right after opening.
+func (f *Follower) Direct() bool { return f.enc != nil && f.enc.Direct() }
+
 // Close stops the capture.
 func (f *Follower) Close() {
 	if f.enc != nil {

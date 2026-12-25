@@ -253,6 +253,12 @@ the in-tree driver and `kmpp` must not be used together.
   bitrate scales with the pixel rate (6 Mbit/s at 1080p60, ¼× to 2×) and
   with the chosen quality (25% to 167%); H.264
   level 4.2 up to 1080p60, 5.1 above. Interlaced input is refused.
+- Video path: only the newest captured picture is encoded. MPP reads the
+  capture's buffer itself (DMA-BUF) if the height is a multiple of 16, and
+  gets a copy otherwise. Packets go out in groups, one group a millisecond,
+  so that a large picture doesn't overflow the browser's receive buffer
+  (`skvmd/stream/pacer.go`). Key frames come after 2 to 20 seconds, depending
+  on the bitrate, and at once when a browser asks for one.
 - Display mode (EDID, the modes the managed computer offers): SecureKVM
   builds the EDID itself (`skvmd/settings/edid.go`): either "chosen by the
   computer" (a list of common modes, 1080p60 preferred) or one fixed mode

@@ -19,6 +19,10 @@ The settings named here are in the web page under Settings.
 - **Keyboard layout.** US or UK English for pasted text (Screen & input). The
   on-screen keyboard uses it too.
 - **Video quality.** Four levels, 1.5 to 10 Mbit/s at 1080p60 (Screen & input).
+- **Smooth video at 2560x1440 and 3840x2160.** The video keeps the frame rate
+  of the input: 60 pictures a second at 2560x1440 and 30 at 3840x2160 on the
+  GL-RM4PE we measured. A browser may still lose a few packets when much of the
+  picture changes at once.
 - **Browser settings.** Scroll direction and speed, the local mouse pointer,
   and live figures for bitrate, frame rate, lost packets and delay. They are
   saved in the browser only.
@@ -95,5 +99,3 @@ The settings named here are in the web page under Settings.
   features.
 - The original project's local console limit still applies: a monitor, keyboard
   and mouse plugged into the KVM itself are untested.
-- At 3840x2160 and 30 Hz the video can stop for about 3 seconds from time to
-  time. A fix is being tested.
