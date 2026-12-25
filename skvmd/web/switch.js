@@ -58,14 +58,15 @@ function renderSwitch(sw) {
 // old one's after a switch. The HDMI input takes about three seconds, longer
 // when the computer's display mode (EDID) was loaded and it detects the
 // display again.
-let switching = null; // { port, start, liveSince, timer }
+let switching = null; // { port, start, liveSince, timer, begun, clicked, reply }
 const SWITCH_EMPTY_MS = 1000; // nothing connected: say so after this
 const SWITCH_STABLE_MS = 500; // browsers that can't tell when a picture is drawn
 const SWITCH_GIVE_UP_MS = 12000;
 
-function beginSwitch(port) {
+function beginSwitch(port, clicked = false) {
   endSwitch();
-  switching = { port, start: Date.now(), liveSince: 0, timer: setInterval(pollStatus, 500) };
+  clearInterval(brightTimer);
+  switching = { port, start: Date.now(), liveSince: 0, timer: setInterval(pollStatus, 500), begun: performance.now(), clicked, reply: 0 };
   $('switching-text').textContent = `SecureKVM is switching sources to ${portName(port)}…`;
   $('switching-sub').textContent = '';
   $('switching').hidden = false;
@@ -76,6 +77,36 @@ function endSwitch() {
   clearInterval(switching.timer);
   switching = null;
   $('switching').hidden = true;
+}
+
+// Tells the KVM's log how long the switch took here, in milliseconds. A
+// computer may send black for a while first, so it waits for something else.
+let brightTimer = 0;
+const BRIGHT_WAIT_MS = 10000;
+
+function notBlack() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 36;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage($('screen'), 0, 0, c.width, c.height);
+  return g.getImageData(0, 0, c.width, c.height).data.some((x, i) => i % 4 !== 3 && x > 24);
+}
+
+function reportSwitch(s) {
+  const at = (t) => (t > s.begun ? Math.round(t - s.begun) : 0);
+  const shown = performance.now();
+  const times = { port: s.port, clicked: s.clicked, reply: at(s.reply), received: at(pictureReceived), shown: at(shown), bright: 0 };
+  const check = () => {
+    if (!pc) { clearInterval(brightTimer); return; } // logged out
+    const bright = notBlack();
+    if (!bright && performance.now() - shown < BRIGHT_WAIT_MS) return;
+    clearInterval(brightTimer);
+    if (bright) times.bright = at(performance.now());
+    api('/api/switch/shown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(times) }).catch(() => {});
+  };
+  clearInterval(brightTimer);
+  brightTimer = setInterval(check, 100);
+  check();
 }
 
 // Called by pollStatus (app.js) with the video status.
@@ -90,7 +121,9 @@ function switchProgress(video) {
   const waited = now - switching.start;
   const target = lastSwitch?.ports?.find((p) => p.port === switching.port);
   if (switching.liveSince && (canWatchPicture() ? freshPicture : now - switching.liveSince >= SWITCH_STABLE_MS)) {
+    const s = switching;
     endSwitch();
+    reportSwitch(s);
   } else if (waited >= SWITCH_EMPTY_MS && target && !target.hdmi && !switching.liveSince && video !== 'switching') {
     endSwitch(); // pictureProgress (viewer.js) says that there is no picture
   } else if (waited >= SWITCH_GIVE_UP_MS) {
@@ -106,7 +139,7 @@ async function selectPort(port) {
   input.releaseAll(); // held keys, and text that is still being sent, stay behind
   for (const b of $('ports').querySelectorAll('button')) b.disabled = true;
   setStatus(`switching to ${portName(port)}…`);
-  beginSwitch(port);
+  beginSwitch(port, true);
   try {
     const r = await api('/api/switch', {
       method: 'POST',
@@ -121,6 +154,7 @@ async function selectPort(port) {
     } else if (switching) {
       // Measured from the reply: the switch itself takes a moment.
       switching.start = Date.now();
+      switching.reply = performance.now();
       switching.liveSince = 0;
       if (body.redetect) {
         $('switching-sub').textContent = `Waiting for ${portName(port)} to detect its display mode.`;

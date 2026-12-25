@@ -33,6 +33,7 @@ See [FEATURES.md](FEATURES.md).
 - The last picture is covered when the selected computer sends none.
 - Switching is faster: the input is checked more often, and the page shows
   the new picture as soon as it is there.
+- The log has the time that each step of a switch takes.
 
 ### Building
 

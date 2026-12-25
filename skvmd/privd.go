@@ -59,6 +59,7 @@ func privd(args []string) {
 		}
 		logger = log.New(w, "", 0)
 	}
+	settings.Logf = logger.Printf
 	if os.Geteuid() != 0 {
 		logger.Fatal("privd must run as root")
 	}

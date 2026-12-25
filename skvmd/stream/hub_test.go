@@ -3,8 +3,10 @@
 package stream
 
 import (
+	"bytes"
 	"io"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -138,14 +140,22 @@ func (f *switchSource) Close() {}
 func TestSwitching(t *testing.T) {
 	var now atomic.Int32
 	now.Store(1)
+	var out bytes.Buffer // read once the pipeline has stopped
 	h, err := NewHub(func() (Source, error) { return &switchSource{now: &now, last: now.Load()}, nil },
-		0, log.New(io.Discard, "", 0))
+		0, log.New(&out, "", 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop, done := make(chan struct{}), make(chan struct{})
 	go h.run(stop, done)
-	defer func() { close(stop); <-done }()
+	defer func() {
+		close(stop)
+		<-done
+		// The log shows when each switch's first picture was sent, once.
+		if n := strings.Count(out.String(), "first picture sent"); n != 2 {
+			t.Errorf("%d first pictures in the log, want 2:\n%s", n, &out)
+		}
+	}()
 	want := func(s string) {
 		t.Helper()
 		time.Sleep(50 * time.Millisecond)

@@ -76,6 +76,7 @@ The settings named here are in the web page under Settings.
   why. It no longer shows the last picture of the computer before.
 - **Speed.** A switch takes 3.4 to 3.9 seconds on the GL-RM4PE we measured.
   Nearly all of that is the wait for the HDMI signal.
+- **Timing in the log.** Each switch logs how long its steps took.
 
 ## System
 
