@@ -123,6 +123,8 @@
     poll = setInterval(refresh, 250);
   }
 
+  window.isTyping = () => !!poll;
+
   // Logged out: whoever uses the browser next must not find the text.
   window.clearPaste = () => {
     clearInterval(poll);
