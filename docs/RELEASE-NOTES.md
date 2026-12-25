@@ -46,6 +46,7 @@ See [FEATURES.md](FEATURES.md).
   readers.
 - After a failed update, the page knows if the uploaded file is gone.
 - The page says when the connection is lost, and comes back by itself.
+- More of the picture stays visible while typing on a device held sideways.
 
 ### Building
 

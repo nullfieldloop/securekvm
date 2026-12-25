@@ -44,6 +44,8 @@ The settings named here are in the web page under Settings.
 
 ## Phones and tablets
 
+- **Typing sideways.** While you type on a device held sideways, the page's own
+  buttons make way for the picture.
 - **Touch.** Tap to click, double tap, hold for a right click or a drag, two
   fingers to scroll, pinch to zoom. The picture can also work as a touchpad.
 - **Keyboard.** The Keyboard button opens the device's own keyboard, with a bar
