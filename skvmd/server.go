@@ -126,6 +126,7 @@ func newServer(addr string, s *server) *http.Server {
 	// Port switch (RM4PE)
 	mux.HandleFunc("GET /api/switch", s.requireAuth(s.handleSwitch))
 	mux.HandleFunc("POST /api/switch", s.requireAuth(s.handleSetSwitch))
+	mux.HandleFunc("POST /api/switch/shown", s.requireAuth(s.handleSwitchShown))
 	mux.HandleFunc("POST /api/wake", s.requireAuth(s.handleWake))
 
 	// Settings, grouped as on the settings page.
@@ -860,7 +861,39 @@ func (s *server) switchTo(port int, quiet time.Duration) (redetect bool, err err
 	}
 	s.hub.Switching(true)
 	defer s.hub.Switching(false)
-	return s.priv.SetSwitchPort(port)
+	start := time.Now()
+	redetect, err = s.priv.SetSwitchPort(port)
+	s.log.Printf("switch: to port %d, done in %d ms, display data loaded %t", port, time.Since(start).Milliseconds(), redetect)
+	return redetect, err
+}
+
+// handleSwitchShown logs how long a switch took in the browser, in
+// milliseconds from the click (or from when the page noticed a switch made
+// elsewhere). 0: the browser can't tell, or it didn't happen.
+func (s *server) handleSwitchShown(w http.ResponseWriter, r *http.Request) {
+	var t struct {
+		Port     int  `json:"port"`
+		Clicked  bool `json:"clicked"`
+		Reply    int  `json:"reply"`    // the KVM said that it had switched
+		Received int  `json:"received"` // the first picture arrived
+		Shown    int  `json:"shown"`    // it was on the screen
+		Bright   int  `json:"bright"`   // the first one that wasn't black
+	}
+	if !readJSON(w, r, 1<<10, &t) {
+		return
+	}
+	const most = 60_000
+	bad := t.Port < 1 || t.Port > settings.SwitchPorts
+	for _, ms := range []int{t.Reply, t.Received, t.Shown, t.Bright} {
+		bad = bad || ms < 0 || ms > most
+	}
+	if bad {
+		writeErr(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	s.log.Printf("switch: page: port %d, clicked %t, reply %d ms, picture received %d ms, shown %d ms, not black %d ms",
+		t.Port, t.Clicked, t.Reply, t.Received, t.Shown, t.Bright)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // The viewer's input is dropped while the front display switches, and for

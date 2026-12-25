@@ -92,6 +92,7 @@ type Hub struct {
 	// or opened again.
 	holdMu    sync.Mutex
 	holdUntil time.Time
+	switchAt  time.Time // when the last switch began; zero once its first picture was sent
 
 	wantIDR atomic.Bool
 	reopen  atomic.Bool
@@ -269,7 +270,8 @@ func (h *Hub) Switching(on bool) {
 	h.holdMu.Lock()
 	defer h.holdMu.Unlock()
 	if on {
-		h.holdUntil = time.Now().Add(switchMax)
+		h.switchAt = time.Now()
+		h.holdUntil = h.switchAt.Add(switchMax)
 	} else if !h.holdUntil.IsZero() {
 		h.holdUntil = time.Now().Add(switchSettle)
 	}
@@ -286,6 +288,20 @@ func (h *Hub) unhold() {
 	h.holdMu.Lock()
 	h.holdUntil = time.Time{}
 	h.holdMu.Unlock()
+}
+
+// logSwitch notes how long after the start of a switch something happened, so
+// the log shows where the time goes. done: it was the last step.
+func (h *Hub) logSwitch(done bool, format string, args ...any) {
+	h.holdMu.Lock()
+	at := h.switchAt
+	if done {
+		h.switchAt = time.Time{}
+	}
+	h.holdMu.Unlock()
+	if d := time.Since(at); !at.IsZero() && d < time.Minute { // later it's the computer that woke up
+		h.log.Printf("switch: after %d ms: %s", d.Milliseconds(), fmt.Sprintf(format, args...))
+	}
 }
 
 // Viewers is the number of connected sessions.
@@ -621,6 +637,7 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 		default:
 		}
 		h.reopen.Store(false) // before open reads the settings: a later change isn't lost
+		opening := time.Now()
 		src, err := h.open()
 		if err != nil {
 			h.status.Store("video error: " + err.Error())
@@ -631,6 +648,7 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 			}
 			continue
 		}
+		h.logSwitch(false, "video capture open, which took %d ms", time.Since(opening).Milliseconds())
 		h.wantIDR.Store(true)
 		streaming := "streaming"
 		if d, ok := src.(describer); ok {
@@ -650,7 +668,7 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 				break
 			}
 			force := h.wantIDR.Swap(false)
-			au, _, ok, err := src.Next(time.Second, force)
+			au, key, ok, err := src.Next(time.Second, force)
 			if r, ok := err.(restarter); ok && r.Restart() {
 				h.log.Printf("video: %v", err)
 				h.status.Store("input changed, restarting video")
@@ -680,6 +698,7 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 				h.wantIDR.Store(true) // the first one sent must stand alone
 				continue
 			}
+			h.logSwitch(true, "first picture sent, %d bytes, key frame %t", len(au), key)
 			now := time.Now()
 			d := now.Sub(last)
 			// Timestamps follow real time, gaps included (no signal, a

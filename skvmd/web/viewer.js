@@ -356,7 +356,7 @@ document.addEventListener('fullscreenchange', fullChanged);
 // Without a signal the KVM sends no video, and the browser keeps showing the
 // last picture, which can be another computer's. A cover hides it until the
 // browser has drawn a new one.
-let freshPicture = false, watchingPicture = false;
+let freshPicture = false, watchingPicture = false, pictureReceived = 0;
 
 function coverPicture(on, text = '', sub = '') {
   for (const [id, t] of [['no-picture-text', text], ['no-picture-sub', sub]]) {
@@ -370,9 +370,10 @@ const canWatchPicture = () => !!$('screen').requestVideoFrameCallback;
 function watchPicture() {
   if (watchingPicture || !canWatchPicture()) return;
   watchingPicture = true;
-  $('screen').requestVideoFrameCallback(() => {
+  $('screen').requestVideoFrameCallback((now, frame) => {
     watchingPicture = false;
     freshPicture = true;
+    pictureReceived = frame.receiveTime || 0; // not in every browser
     if (!$('no-picture').hidden && pc) pollStatus().catch(() => {}); // don't wait for the next one
   });
 }
