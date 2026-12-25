@@ -14,6 +14,8 @@ The settings named here are in the web page under Settings.
   press on the bar goes back.
 - **Lost connection.** The page says when the connection is lost, and comes
   back by itself.
+- **Hidden page.** After a minute in a hidden tab the video stops, and it
+  starts again when you come back. Sound and a paste go on.
 
 ## Screen and input
 

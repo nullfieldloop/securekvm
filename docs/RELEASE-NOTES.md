@@ -49,6 +49,7 @@ See [FEATURES.md](FEATURES.md).
 - More of the picture stays visible while typing on a device held sideways.
 - The buttons are in one bar on top, with a More menu.
 - Save data: one choice for the lowest video quality.
+- The video stops while nobody sees the page.
 
 ### Building
 
