@@ -48,6 +48,7 @@ See [FEATURES.md](FEATURES.md).
 - The page says when the connection is lost, and comes back by itself.
 - More of the picture stays visible while typing on a device held sideways.
 - The buttons are in one bar on top, with a More menu.
+- Save data: one choice for the lowest video quality.
 
 ### Building
 

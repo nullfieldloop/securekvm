@@ -10,6 +10,8 @@ The settings named here are in the web page under Settings.
 
 - **One bar.** The computers and the most used tools are in one row on top.
   Sound, Screenshot, Virtual media, Wake, Settings and Log out are under More.
+- **Save data.** One choice under More sets the lowest video quality, and one
+  press on the bar goes back.
 - **Lost connection.** The page says when the connection is lost, and comes
   back by itself.
 
