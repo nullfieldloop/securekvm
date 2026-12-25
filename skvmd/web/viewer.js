@@ -148,9 +148,12 @@ for (const id of ['wake-btn', 'no-picture-wake']) {
   });
 }
 
-// The computer in the browser's tab.
+// The computer in the browser's tab, and beside the picture while a keyboard
+// hides the page's buttons.
 function showTitle() {
-  document.title = pc && lastSwitch?.present ? `${portName(lastSwitch.port)} · SecureKVM` : 'SecureKVM';
+  const name = pc && lastSwitch?.present ? portName(lastSwitch.port) : '';
+  document.title = name ? `${name} · SecureKVM` : 'SecureKVM';
+  if ($('kb-name').textContent !== name) $('kb-name').textContent = name;
 }
 
 input.onLockError = () => notify("The browser didn't give the mouse to this page. Wait a second, then click the picture again.");
