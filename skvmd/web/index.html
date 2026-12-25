@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SecureKVM</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <script src="/input.js" defer></script>
 <script src="/touch.js" defer></script>
@@ -38,6 +39,7 @@
 </header>
 
 <main>
+  <p id="start-error" class="error" role="alert" hidden>The KVM didn't answer. Reload the page to try again.</p>
   <section id="setup" hidden>
     <form id="setup-form" autocomplete="off">
       <h1>Set up SecureKVM</h1>
@@ -643,7 +645,10 @@
       <div id="no-picture" class="no-picture" role="status" hidden>
         <p id="no-picture-text"></p>
         <p id="no-picture-sub" class="small"></p>
+        <button type="button" id="no-picture-wake" hidden></button>
       </div>
+      <!-- what went wrong or was done, over the picture, for some seconds -->
+      <p id="notice" class="notice" role="alert" hidden></p>
       <p id="hint" class="hint" hidden>Click the screen to use keyboard and mouse</p>
       <!-- takes what the phone's own keyboard types; at the top, so the page needn't scroll to it -->
       <textarea id="entry" class="entry" tabindex="-1" aria-label="Type on the managed computer" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
@@ -667,7 +672,7 @@
     </div>
     <div id="switching" class="switching" hidden role="status" aria-live="polite">
       <div class="spinner" aria-hidden="true"></div>
-      <p id="switching-text">SecureKVM is switching sources…</p>
+      <p id="switching-text">Switching…</p>
       <p id="switching-sub" class="small"></p>
     </div>
   </section>

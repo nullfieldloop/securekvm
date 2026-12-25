@@ -122,6 +122,9 @@ function showWake() {
   const on = !$('viewer').hidden && viewerCfg?.settings.wake_macs[selectedPort() - 1];
   $('wake-btn').hidden = !on;
   if (on) $('wake-btn').title = `Wake ${portName(selectedPort())} over the network`;
+  const cover = $('no-picture-wake');
+  cover.hidden = !on || !lastVideo.startsWith('no signal') || !!lost;
+  if (!cover.disabled) cover.textContent = `Wake ${portName(selectedPort())}`;
 }
 
 $('wake-form').addEventListener('submit', (e) => {
@@ -129,19 +132,28 @@ $('wake-form').addEventListener('submit', (e) => {
   saveViewer({ wake_macs: [1, 2, 3, 4].map((n) => $(`wake-mac-${n}`).value) }, $('wake-msg'), 'Saved.');
 });
 
-$('wake-btn').addEventListener('click', async () => {
-  const b = $('wake-btn');
-  b.disabled = true;
-  const r = await api('/api/wake', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ port: selectedPort() }),
-  }).catch(() => null);
-  b.textContent = r?.ok ? 'Wake signal sent' : "Couldn't send it";
-  setTimeout(() => { b.textContent = 'Wake'; b.disabled = false; }, 3000);
-});
+// The second button is on the cover that says there is no picture.
+for (const id of ['wake-btn', 'no-picture-wake']) {
+  $(id).addEventListener('click', async () => {
+    const b = $(id);
+    const label = b.textContent;
+    b.disabled = true;
+    const r = await api('/api/wake', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port: selectedPort() }),
+    }).catch(() => null);
+    b.textContent = r?.ok ? 'Wake signal sent' : "Couldn't send it";
+    setTimeout(() => { b.textContent = label; b.disabled = false; showWake(); }, 3000);
+  });
+}
 
-input.onLockError = () => setStatus('the browser did not give the mouse to this page: wait a second, then click the screen again');
+// The computer in the browser's tab.
+function showTitle() {
+  document.title = pc && lastSwitch?.present ? `${portName(lastSwitch.port)} · SecureKVM` : 'SecureKVM';
+}
+
+input.onLockError = () => notify("The browser didn't give the mouse to this page. Wait a second, then click the picture again.");
 
 function fillChoices(sel, list, label, value) {
   sel.replaceChildren(...list.map((c) => {
@@ -306,7 +318,7 @@ $('full-btn').addEventListener('click', async () => {
     // keyboardLock: Firefox then gives the page Esc and keys such as Ctrl+W.
     await $('viewer').requestFullscreen({ navigationUI: 'hide', keyboardLock: 'browser' });
   } catch (e) {
-    setStatus(`full screen is not available: ${e.message}`);
+    notify(`Full screen is not available: ${e.message}`);
     return;
   }
   input.focus();
@@ -389,9 +401,17 @@ function whyNoPicture(video) {
   return [name, 'The computer may be off or asleep. A key press or a click can wake it.'];
 }
 
+// There is no connection, or not yet: the last picture is not live.
+function pictureLost(text, sub) {
+  freshPicture = false;
+  coverPicture(true, text, sub);
+  watchPicture();
+}
+
 // Called by pollStatus (app.js) with the video status.
 function pictureProgress(video) {
   const v = String(video);
+  if (lost) return; // the cover says so
   if (v.startsWith('streaming')) {
     if (freshPicture || !canWatchPicture()) coverPicture(false);
     return;
@@ -410,14 +430,14 @@ function fileStamp(d) {
 
 $('shot-btn').addEventListener('click', () => {
   const v = $('screen');
-  if (!v.videoWidth || v.readyState < 2 || switching || !$('no-picture').hidden) { setStatus('there is no picture to save'); return; }
+  if (!v.videoWidth || v.readyState < 2 || switching || !$('no-picture').hidden) { notify('There is no picture to save.'); return; }
   const c = document.createElement('canvas');
   c.width = v.videoWidth;
   c.height = v.videoHeight;
   c.getContext('2d').drawImage(v, 0, 0);
   const port = lastSwitch?.present ? portName(lastSwitch.port).replace(/[^\p{L}\p{N}_-]+/gu, '-') + '-' : '';
   c.toBlob((blob) => {
-    if (!blob) { setStatus("the picture couldn't be saved"); return; }
+    if (!blob) { notify("The picture couldn't be saved."); return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `kvm-${port}${fileStamp(new Date())}.png`;
