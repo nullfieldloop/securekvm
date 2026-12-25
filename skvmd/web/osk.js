@@ -16,7 +16,12 @@
   };
   const SPOKEN = { 0x2a: 'Backspace', 0x4f: 'Right', 0x50: 'Left', 0x51: 'Down', 0x52: 'Up', 0xe3: 'Windows' };
   for (let i = 1; i <= 12; i++) NAMES[0x39 + i] = `F${i}`;
-  const WIDE_PX = 700; // from here the full keyboard fits
+  const WIDE_PX = 700, LOW_WIDE_PX = 560; // from here the full keyboard fits
+  const lowWindow = matchMedia('(max-height: 500px)'); // a phone held sideways
+  // The device is held sideways. The window alone doesn't tell: in some
+  // browsers the device's keyboard makes it lower than wide.
+  const sideways = () => window.innerWidth > window.innerHeight
+    && !window.screen.orientation?.type.startsWith('portrait');
   const LOCK_MS = 400;
 
   // Rows: a number is a key (its HID usage), 'x' text is a character of the
@@ -45,6 +50,11 @@
 
   // Above the phone's own keyboard.
   function barRows() {
+    if (sideways()) { // one row: every other one costs a lot of the picture
+      return moreKeys
+        ? [range(0x3a, 12), [0x49, 0x4a, 0x4d, 0x4b, 0x4e, 0x46, 0x65, '@page', '@more', '@hide']]
+        : [[0x29, 0x2b, 0xe0, SHIFT, 0xe2, 0xe3, 0x50, 0x52, 0x51, 0x4f, 0x4c, '@more', '@hide']];
+    }
     return [[0x29, 0x2b, 0xe0, 0xe2, 0xe3, 0x50, 0x52, 0x51, 0x4f],
       ...(moreKeys ? [range(0x3a, 12)] : []),
       [SHIFT, 0x4c, 0x49, 0x4a, 0x4d, 0x4b, 0x4e, '@more', '@page', '@hide']];
@@ -52,13 +62,19 @@
 
   function fullRows() {
     const uk = !!keys[0x64]; // a key next to the left Shift, and one next to Enter
-    return [
+    const low = lowWindow.matches; // five rows: the top two share a place
+    const top = !low ? [
       [0x29, ...range(0x3a, 12), 0x46, 0x49, 0x4c],
       [0x35, ...DIGITS, 0x2d, 0x2e, [0x2a, 2], 0x4a],
+    ] : moreKeys ? [[0x29, ...range(0x3a, 12), 0x46, 0x49, 0x4a, 0x65, 0xe4]]
+      : [[0x29, 0x35, ...DIGITS, 0x2d, 0x2e, [0x2a, 1.5], 0x4c]];
+    return [
+      ...top,
       [[0x2b, 1.5], ...letters('qwertyuiop'), 0x2f, 0x30, uk ? ['', 1.5] : [0x31, 1.5], 0x4b],
       [[0x39, 1.75], ...letters('asdfghjkl'), 0x33, 0x34, ...(uk ? [0x32, [0x28, 1.25]] : [[0x28, 2.25]]), 0x4e],
       [[SHIFT, uk ? 1.25 : 2.25], ...(uk ? [0x64] : []), ...letters('zxcvbnm'), 0x36, 0x37, 0x38, [SHIFT, 1.75], 0x52, 0x4d],
-      [[0xe0, 1.25], [0xe3, 1.25], [0xe2, 1.25], [0x2c, 5], [ALTGR, 1.25], [0x65, 1.25], [0xe4, 1.25], '@hide', 0x50, 0x51, 0x4f],
+      [[0xe0, 1.25], [0xe3, 1.25], [0xe2, 1.25], [0x2c, 5], [ALTGR, 1.25],
+        ...(low ? [['@more', 1.25]] : [[0x65, 1.25], [0xe4, 1.25]]), '@hide', 0x50, 0x51, 0x4f],
     ];
   }
 
@@ -72,7 +88,7 @@
   let page = 'letters';
   let shape = ''; // what is drawn
   let mode = ''; // '' closed, 'page' or 'native'
-  let moreKeys = false; // F1 to F12 in the bar
+  let moreKeys = false; // F1 to F12, and others that have no place of their own
   const mods = new Map(); // held modifier -> { locked, time }
   const held = new Map(); // pointer -> { btn, usage, extra } of a key held down
 
@@ -89,11 +105,12 @@
 
   function draw() {
     if (box.hidden) return;
-    const wide = mode === 'page' && box.clientWidth >= WIDE_PX;
-    const next = mode === 'native' ? `bar ${moreKeys}` : wide ? 'full' : page;
+    const wide = mode === 'page' && box.clientWidth >= (lowWindow.matches ? LOW_WIDE_PX : WIDE_PX);
+    const next = mode === 'native' ? `bar ${moreKeys} ${sideways()}` : wide ? `full ${lowWindow.matches} ${moreKeys}` : page;
     if (next === shape) return;
     shape = next;
     box.classList.toggle('full', wide);
+    box.classList.toggle('compact', mode === 'page' && !wide);
     const rows = mode === 'native' ? barRows() : wide ? fullRows() : compactRows(page);
     // Back to the device's own keyboard.
     if (mode === 'page' && touchScreen.matches) rows.at(-1).splice(wide ? -4 : 2, 0, '@native');
@@ -361,6 +378,12 @@
   }
   for (const t of ['resize', 'scroll']) window.visualViewport?.addEventListener(t, fit);
 
+  // Held sideways there is no room for the page's buttons as well: they make
+  // way, and the computer's name stays (style.css).
+  function makeRoom() {
+    document.body.classList.toggle('kb-wide', (mode === 'native' && sideways()) || (mode === 'page' && lowWindow.matches));
+  }
+
   // ---- open and close ----
 
   // focus: false if the user has moved on to another part of the page.
@@ -372,9 +395,10 @@
     mode = next;
     seen = false;
     input.typing = mode === 'native';
-    document.body.classList.toggle('typing', input.typing);
     box.hidden = !mode;
     shape = '';
+    moreKeys = false;
+    makeRoom();
     draw();
     if (window.visualViewport) fit();
     clearEntry();
@@ -398,7 +422,7 @@
     // Keeps the focus where it is: losing it would close the keyboard first.
     $(id).addEventListener('mousedown', (e) => e.preventDefault());
   }
-  new ResizeObserver(draw).observe($('viewer'));
+  new ResizeObserver(() => { makeRoom(); draw(); }).observe($('viewer'));
 
   // The layouts of the device and the one saved (viewer.js).
   window.renderKeyboard = (layouts, saved) => {
