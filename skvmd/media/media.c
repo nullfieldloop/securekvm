@@ -2,9 +2,11 @@
 /*
  * Capture (V4L2 mmap, NV12) + hardware H.264 encode (Rockchip MPP).
  *
- * Phase 1 copies each captured frame into an MPP buffer (stride-aligned for
- * the encoder). Zero-copy (V4L2 EXPBUF -> mpp_buffer_import) is a later
- * optimisation.
+ * The encoder reads a picture where the capture put it (V4L2 EXPBUF ->
+ * mpp_buffer_import). Its height must then be a multiple of 16, as at 1440
+ * and 2160 lines. Other pictures, such as 1080 lines, are copied into an MPP
+ * buffer with the missing lines. So are all if the encoder refuses the
+ * capture's buffers.
  */
 #include "media.h"
 
@@ -23,10 +25,13 @@
 #include <linux/videodev2.h>
 #include <rockchip/rk_mpi.h>
 
-/* Capture buffers. The driver keeps two and one is being copied. The others
+/* Capture buffers. The driver keeps two and one is being encoded. The others
  * last for a pause of about 100 ms at 60 Hz, when the system is busy. */
 #define NBUF 8
 #define ALIGN16(x) (((x) + 15) & ~15)
+
+/* The encoder failed on a capture buffer: copy from now on. */
+static int no_direct;
 
 struct skvm_media {
 	int fd;
@@ -35,6 +40,9 @@ struct skvm_media {
 	int nbuf;
 	void *map[NBUF];
 	size_t maplen[NBUF];
+	int dmafd[NBUF];	/* direct: the capture buffers, for the encoder */
+	MppBuffer in_buf[NBUF];
+	int direct;		/* the encoder reads the capture buffers */
 	int streaming;
 
 	int width, height, bpl;
@@ -208,6 +216,55 @@ size_mismatch:
 	return -1;
 }
 
+static void direct_close(skvm_media *m)
+{
+	int i;
+
+	for (i = 0; i < NBUF; i++) {
+		if (m->in_buf[i])
+			mpp_buffer_put(m->in_buf[i]);
+		m->in_buf[i] = NULL;
+		if (m->dmafd[i] >= 0)
+			close(m->dmafd[i]);
+		m->dmafd[i] = -1;
+	}
+	m->direct = 0;
+}
+
+/* Gives the capture buffers to the encoder. Without it, pictures are copied. */
+static void direct_open(skvm_media *m)
+{
+	int i;
+
+	if (no_direct || m->bpl % 16 || m->height % 16)
+		return;
+	for (i = 0; i < m->nbuf; i++) {
+		struct v4l2_exportbuffer e;
+		MppBufferInfo info;
+
+		memset(&e, 0, sizeof(e));
+		e.type = m->type;
+		e.index = (unsigned int)i;
+		e.flags = O_RDONLY | O_CLOEXEC;
+		if (m->maplen[i] < (size_t)m->bpl * (size_t)m->height * 3 / 2 ||
+		    xioctl(m->fd, VIDIOC_EXPBUF, &e) < 0)
+			goto fail;
+		m->dmafd[i] = e.fd;
+		memset(&info, 0, sizeof(info));
+		info.type = MPP_BUFFER_TYPE_EXT_DMA;
+		info.size = m->maplen[i];
+		info.fd = e.fd;
+		if (mpp_buffer_import(&m->in_buf[i], &info) || !m->in_buf[i])
+			goto fail;
+	}
+	m->direct = 1;
+	m->hstride = m->bpl;
+	m->vstride = m->height;
+	return;
+fail:
+	direct_close(m);
+}
+
 static int encoder_open(skvm_media *m, int fps, int bps, char *eb, int el)
 {
 	MppPollType block = MPP_POLL_BLOCK;
@@ -220,14 +277,17 @@ static int encoder_open(skvm_media *m, int fps, int bps, char *eb, int el)
 	m->vstride = ALIGN16(m->height);
 	frame_size = (size_t)m->hstride * (size_t)m->vstride * 3 / 2;
 
-	if (mpp_buffer_group_get_internal(&m->grp, MPP_BUFFER_TYPE_DRM | MPP_BUFFER_FLAGS_CACHABLE) ||
-	    mpp_buffer_get(m->grp, &m->frame_buf, frame_size)) {
-		set_err(eb, el, "MPP buffer allocation failed");
-		return -1;
+	direct_open(m);
+	if (!m->direct) {
+		if (mpp_buffer_group_get_internal(&m->grp, MPP_BUFFER_TYPE_DRM | MPP_BUFFER_FLAGS_CACHABLE) ||
+		    mpp_buffer_get(m->grp, &m->frame_buf, frame_size)) {
+			set_err(eb, el, "MPP buffer allocation failed");
+			return -1;
+		}
+		/* Zero once so the alignment padding below the picture is black, not noise. */
+		memset(mpp_buffer_get_ptr(m->frame_buf), 0, frame_size);
+		mpp_buffer_sync_end(m->frame_buf);
 	}
-	/* Zero once so the alignment padding below the picture is black, not noise. */
-	memset(mpp_buffer_get_ptr(m->frame_buf), 0, frame_size);
-	mpp_buffer_sync_end(m->frame_buf);
 
 	if (mpp_create(&m->ctx, &m->mpi)) {
 		set_err(eb, el, "mpp_create failed");
@@ -318,6 +378,7 @@ skvm_media *skvm_media_open(const char *dev, int width, int height, int fps,
 			    int bitrate_bps, char *errbuf, int errlen)
 {
 	skvm_media *m;
+	int i;
 
 	if (width < 64 || height < 64 || width > 4096 || height > 4096 || (width & 1) || (height & 1) ||
 	    fps < 1 || fps > 120 || bitrate_bps < 100000) {
@@ -330,6 +391,8 @@ skvm_media *skvm_media_open(const char *dev, int width, int height, int fps,
 		return NULL;
 	}
 	m->fd = -1;
+	for (i = 0; i < NBUF; i++)
+		m->dmafd[i] = -1;
 	m->width = width;
 	m->height = height;
 	if (capture_open(m, dev, errbuf, errlen) || encoder_open(m, fps, bitrate_bps, errbuf, errlen)) {
@@ -339,21 +402,18 @@ skvm_media *skvm_media_open(const char *dev, int width, int height, int fps,
 	return m;
 }
 
-static int copy_frame(skvm_media *m, const uint8_t *src, size_t used)
+static void copy_frame(skvm_media *m, const uint8_t *src)
 {
 	uint8_t *dst = mpp_buffer_get_ptr(m->frame_buf);
 	const uint8_t *src_uv = src + (size_t)m->bpl * (size_t)m->height;
 	uint8_t *dst_uv = dst + (size_t)m->hstride * (size_t)m->vstride;
 	int y;
 
-	if (used && used < (size_t)m->bpl * (size_t)m->height * 3 / 2)
-		return -1;
 	for (y = 0; y < m->height; y++)
 		memcpy(dst + (size_t)y * (size_t)m->hstride, src + (size_t)y * (size_t)m->bpl, (size_t)m->width);
 	for (y = 0; y < m->height / 2; y++)
 		memcpy(dst_uv + (size_t)y * (size_t)m->hstride, src_uv + (size_t)y * (size_t)m->bpl, (size_t)m->width);
 	mpp_buffer_sync_end(m->frame_buf);
-	return 0;
 }
 
 static int append_out(skvm_media *m, size_t *pos, const void *p, size_t n)
@@ -405,6 +465,9 @@ static int dequeue(skvm_media *m, struct captured *c)
 
 static int requeue(skvm_media *m, struct captured *c)
 {
+	/* Only the hardware uses the picture: no CPU cache to keep in step. */
+	if (m->direct)
+		c->b.flags |= V4L2_BUF_FLAG_NO_CACHE_INVALIDATE | V4L2_BUF_FLAG_NO_CACHE_CLEAN;
 	if (xioctl(m->fd, VIDIOC_QBUF, &c->b) < 0) {
 		snprintf(m->err, sizeof(m->err), "QBUF: %s", strerror(errno));
 		return -1;
@@ -413,8 +476,8 @@ static int requeue(skvm_media *m, struct captured *c)
 }
 
 /* The newest picture that is ready. Older ones go back to the driver at once:
- * at 3840x2160 at 30 Hz, copying and encoding take a little longer than a
- * picture lasts, and the driver would run out of buffers. */
+ * if copying and encoding take longer than a picture lasts, the driver would
+ * run out of buffers. */
 static int dequeue_newest(skvm_media *m, struct captured c[2], struct captured **newest)
 {
 	int cur = 0, i, r;
@@ -440,35 +503,13 @@ static int dequeue_newest(skvm_media *m, struct captured c[2], struct captured *
 	return r;
 }
 
-int skvm_media_next(skvm_media *m, int timeout_ms, int force_idr,
-		    const uint8_t **data, size_t *len, int *keyframe)
+/* Encodes the picture in buf into m->out. */
+static int encode(skvm_media *m, MppBuffer buf, int force_idr, size_t *len, int *keyframe)
 {
-	struct pollfd pfd = { .fd = m->fd, .events = POLLIN };
-	struct captured c[2], *in;
 	MppFrame frame = NULL;
 	MppPacket pkt = NULL;
-	size_t used, pos = 0;
+	size_t pos = 0;
 	int r, key = 0;
-
-	r = poll(&pfd, 1, timeout_ms);
-	if (r == 0)
-		return 1;
-	if (r < 0) {
-		if (errno == EINTR)
-			return 1;
-		snprintf(m->err, sizeof(m->err), "poll: %s", strerror(errno));
-		return -1;
-	}
-
-	r = dequeue_newest(m, c, &in);
-	if (r)
-		return r;
-	used = m->mplane ? in->planes[0].bytesused : in->b.bytesused;
-	r = (in->b.flags & V4L2_BUF_FLAG_ERROR) ? -1 : copy_frame(m, m->map[in->b.index], used);
-	if (requeue(m, in))
-		return -1;
-	if (r)
-		return 1; /* corrupt/short frame: skip it */
 
 	if (force_idr)
 		m->mpi->control(m->ctx, MPP_ENC_SET_IDR_FRAME, NULL);
@@ -482,7 +523,7 @@ int skvm_media_next(skvm_media *m, int timeout_ms, int force_idr,
 	mpp_frame_set_hor_stride(frame, (RK_U32)m->hstride);
 	mpp_frame_set_ver_stride(frame, (RK_U32)m->vstride);
 	mpp_frame_set_fmt(frame, MPP_FMT_YUV420SP);
-	mpp_frame_set_buffer(frame, m->frame_buf);
+	mpp_frame_set_buffer(frame, buf);
 	mpp_frame_set_eos(frame, 0);
 	r = m->mpi->encode_put_frame(m->ctx, frame);
 	mpp_frame_deinit(&frame);
@@ -517,11 +558,60 @@ int skvm_media_next(skvm_media *m, int timeout_ms, int force_idr,
 		if (!partition || eoi)
 			break;
 	}
-
-	*data = m->out;
 	*len = pos;
 	*keyframe = key;
 	return 0;
+}
+
+int skvm_media_next(skvm_media *m, int timeout_ms, int force_idr,
+		    const uint8_t **data, size_t *len, int *keyframe)
+{
+	struct pollfd pfd = { .fd = m->fd, .events = POLLIN };
+	struct captured c[2], *in;
+	size_t used, need = (size_t)m->bpl * (size_t)m->height * 3 / 2;
+	int r;
+
+	r = poll(&pfd, 1, timeout_ms);
+	if (r == 0)
+		return 1;
+	if (r < 0) {
+		if (errno == EINTR)
+			return 1;
+		snprintf(m->err, sizeof(m->err), "poll: %s", strerror(errno));
+		return -1;
+	}
+
+	r = dequeue_newest(m, c, &in);
+	if (r)
+		return r;
+	used = m->mplane ? in->planes[0].bytesused : in->b.bytesused;
+	if ((in->b.flags & V4L2_BUF_FLAG_ERROR) || (used && used < need))
+		return requeue(m, in) ? -1 : 1; /* corrupt/short frame: skip it */
+
+	if (m->direct) {
+		/* The driver gets the buffer back when the encoder is done with it. */
+		r = encode(m, m->in_buf[in->b.index], force_idr, len, keyframe);
+		if (r) {
+			size_t n = strlen(m->err);
+
+			snprintf(m->err + n, sizeof(m->err) - n, " with a capture buffer, copying from now on");
+			no_direct = 1;
+			return -1;
+		}
+		if (requeue(m, in))
+			return -1;
+	} else {
+		copy_frame(m, m->map[in->b.index]);
+		if (requeue(m, in) || encode(m, m->frame_buf, force_idr, len, keyframe))
+			return -1;
+	}
+	*data = m->out;
+	return 0;
+}
+
+int skvm_media_direct(skvm_media *m)
+{
+	return m->direct;
 }
 
 const char *skvm_media_error(skvm_media *m)
@@ -540,12 +630,13 @@ void skvm_media_close(skvm_media *m)
 	for (i = 0; i < NBUF; i++)
 		if (m->map[i])
 			munmap(m->map[i], m->maplen[i]);
-	if (m->fd >= 0)
-		close(m->fd);
 	if (m->ctx) {
 		m->mpi->reset(m->ctx);
 		mpp_destroy(m->ctx);
 	}
+	direct_close(m);
+	if (m->fd >= 0)
+		close(m->fd);
 	if (m->cfg)
 		mpp_enc_cfg_deinit(m->cfg);
 	if (m->frame_buf)
