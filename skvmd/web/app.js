@@ -310,14 +310,14 @@ function reconnect(text, sub) {
 
 // After a minute in a hidden tab the video stops, and with the last viewer
 // the KVM's encoder. It starts again when the page is shown. Sound and text
-// that is being typed go on.
+// that is being typed go on. Settings can turn it off for a computer (local.rest).
 const HIDDEN_MS = 60000;
 let hiddenTimer = 0;
 let restTimer = 0; // set while there is no video
 
 function hidden() {
   if (!document.hidden || (!pc && !retryTimer)) return;
-  if (!$('screen').muted || window.isTyping()) { hiddenTimer = setTimeout(hidden, HIDDEN_MS); return; }
+  if (!local.rest[selectedPort() - 1] || !$('screen').muted || window.isTyping()) { hiddenTimer = setTimeout(hidden, HIDDEN_MS); return; }
   rest();
 }
 

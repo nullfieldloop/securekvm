@@ -50,6 +50,8 @@ See [FEATURES.md](FEATURES.md).
 - The buttons are in one bar on top, with a More menu.
 - Save data: one choice for the lowest video quality.
 - The video stops while nobody sees the page.
+- Light or dark colours, and a choice per computer if the video stops in a
+  hidden tab.
 
 ### Building
 

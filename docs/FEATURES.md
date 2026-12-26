@@ -15,7 +15,10 @@ The settings named here are in the web page under Settings.
 - **Lost connection.** The page says when the connection is lost, and comes
   back by itself.
 - **Hidden page.** After a minute in a hidden tab the video stops, and it
-  starts again when you come back. Sound and a paste go on.
+  starts again when you come back. Sound and a paste go on. You can turn this
+  off for each computer (Screen & input).
+- **Colours.** Like your device, light or dark. The choice is saved in the
+  browser (Screen & input). Full screen is always black.
 
 ## Screen and input
 

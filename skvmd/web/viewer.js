@@ -44,6 +44,7 @@ function renderViewer() {
 
   perComputer('keep-awake', 'keep_awake', 'Saved.');
   perComputer('relative-mouse', 'relative_mouse', 'Saved. The keyboard and mouse reconnect if this added or removed the second mouse.');
+  portBoxes('local-rest', local.rest);
   applyMouse();
   renderWake();
   renderSaving();
@@ -73,22 +74,30 @@ function renderViewer() {
   $('shortcut-add').disabled = s.shortcuts.length >= viewerCfg.max_shortcuts;
 }
 
-// A box for each computer: the list called key in the settings.
-function perComputer(id, key, done) {
-  const s = viewerCfg.settings;
-  $(id).replaceChildren(...s[key].map((on, i) => {
-    const l = document.createElement('label');
-    l.className = 'check';
+// A box for each computer, ticked as in the list.
+function portBoxes(id, list) {
+  const boxes = list.map((on, i) => {
     const c = document.createElement('input');
     c.type = 'checkbox';
     c.id = `${id}-${i + 1}`;
+    c.dataset.port = i + 1;
     c.checked = on;
-    c.addEventListener('change', async () => {
-      const list = viewerCfg.settings[key].map((v, j) => (j === i ? c.checked : v));
-      if (!await saveViewer({ [key]: list }, $(`${id}-msg`), done)) c.checked = !c.checked;
-    });
-    l.append(c, ` ${s.port_names[i] || `Computer ${i + 1}`}`);
+    return c;
+  });
+  $(id).replaceChildren(...boxes.map((c, i) => {
+    const l = document.createElement('label');
+    l.className = 'check';
+    l.append(c, ` ${viewerCfg.settings.port_names[i] || `Computer ${i + 1}`}`);
     return l;
+  }));
+  return boxes;
+}
+
+// The same for the list called key in the settings of the KVM.
+function perComputer(id, key, done) {
+  portBoxes(id, viewerCfg.settings[key]).forEach((c, i) => c.addEventListener('change', async () => {
+    const list = viewerCfg.settings[key].map((v, j) => (j === i ? c.checked : v));
+    if (!await saveViewer({ [key]: list }, $(`${id}-msg`), done)) c.checked = !c.checked;
   }));
 }
 
@@ -296,17 +305,21 @@ $('port-names-form').addEventListener('submit', (e) => {
 // ---- settings of this browser ----
 
 const LOCAL_KEY = 'skvm-viewer';
-const local = { reverse: false, speed: 1, pointer: false, figures: false, touchpad: false };
+const local = { reverse: false, speed: 1, pointer: false, figures: false, touchpad: false, rest: [true, true, true, true], theme: '' };
 const touch = new TouchControl($('screen'), input, $('touch-mark'), $('zoom-reset'));
 try {
   const saved = JSON.parse(localStorage.getItem(LOCAL_KEY)) || {};
   for (const k of ['reverse', 'pointer', 'figures', 'touchpad']) local[k] = saved[k] === true;
+  local.rest = local.rest.map((_, i) => saved.rest?.[i] !== false);
+  if (saved.theme === 'light' || saved.theme === 'dark') local.theme = saved.theme;
   if (Number.isInteger(saved.speed) && saved.speed >= 1 && saved.speed <= 5) local.speed = saved.speed;
 } catch { /* storage is off or damaged: the defaults */ }
 
 function applyLocal() {
   input.setOptions(local);
   touch.touchpad = local.touchpad;
+  setTheme(local.theme);
+  $('local-theme').value = local.theme;
   $('local-touchpad').checked = local.touchpad;
   $('local-reverse').checked = local.reverse;
   $('local-speed').value = local.speed;
@@ -317,10 +330,12 @@ function applyLocal() {
 }
 
 for (const [id, read] of [
+  ['local-theme', (el) => { local.theme = el.value; }],
   ['local-reverse', (el) => { local.reverse = el.checked; }],
   ['local-speed', (el) => { local.speed = Number(el.value); }],
   ['local-touchpad', (el) => { local.touchpad = el.checked; }],
   ['local-pointer', (el) => { local.pointer = el.checked; }],
+  ['local-rest', (el) => { local.rest[el.dataset.port - 1] = el.checked; }],
   ['local-figures', (el) => { local.figures = el.checked; }],
 ]) {
   $(id).addEventListener('input', (e) => {

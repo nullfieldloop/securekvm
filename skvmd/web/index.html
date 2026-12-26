@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SecureKVM</title>
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/style.css">
 <script src="/input.js" defer></script>
 <script src="/touch.js" defer></script>
@@ -248,8 +249,16 @@
           </form>
           <h2>This browser</h2>
           <p class="muted small">Saved in this browser only.</p>
+          <div class="inline-form local-row">
+            <label for="local-theme">Colours</label>
+            <select id="local-theme">
+              <option value="">Automatic, like this device</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </div>
           <label class="check"><input type="checkbox" id="local-reverse"> Reverse the scroll direction</label>
-          <div class="inline-form scroll-speed">
+          <div class="inline-form local-row">
             <label for="local-speed">Scroll speed</label>
             <input type="range" id="local-speed" min="1" max="5" step="1">
             <output id="local-speed-out" for="local-speed"></output>
@@ -257,6 +266,11 @@
           <label class="check"><input type="checkbox" id="local-touchpad"> By touch, use the picture like a touchpad: a finger moves the pointer from where it is</label>
           <label class="check"><input type="checkbox" id="local-pointer"> Keep this computer's mouse pointer visible over the picture</label>
           <label class="check"><input type="checkbox" id="local-figures"> Show bitrate, frame rate, lost packets and delay above the picture</label>
+          <h3 id="local-rest-title">Stop the picture when nobody sees it</h3>
+          <div id="local-rest" class="radios" role="group" aria-labelledby="local-rest-title"></div>
+          <p class="muted small">When this tab has been hidden for a minute, for example behind another tab or on a locked
+            phone, the picture of these computers stops. It starts again when you come back. This saves data and work for the
+            KVM. The picture goes on while sound is on or a text is being typed. "Keep the computer awake" works either way.</p>
         </div>
 
         <div class="panel" data-panel="media">
