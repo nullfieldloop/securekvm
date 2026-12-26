@@ -450,7 +450,9 @@ or replaced.
   setting in `/data` (passwords, two-factor, SSH and host keys, root
   password, network, time, display mode, LED, audio, front display, TLS
   certificate) and restarts into first-run setup. The audit log, with an
-  entry for the reset, and virtual-media images are kept. The RM1PE's
+  entry for the reset, and virtual-media images are kept. So are the images
+  of an update that isn't finished: it goes on, or is dropped, after the
+  restart, as after a power cut. The RM1PE's
   LT6911C keeps the last EDID written to its flash until the display mode
   is set again. The
   root helper reads the button's GPIO line (GPIO5 line 28, low while

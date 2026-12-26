@@ -41,6 +41,7 @@ See [FEATURES.md](FEATURES.md).
   quick reconnect no longer waits for the capture.
 - Network changes are applied one at a time, so an undone change stays undone.
 - The KVM switches to a computer even if its display data can't be loaded.
+- A settings reset during an update no longer drops the update.
 
 ### Building
 
