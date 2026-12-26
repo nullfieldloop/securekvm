@@ -176,8 +176,8 @@ $('fw-dlg-form').addEventListener('submit', async (e) => {
   $('fw-dlg-pw').value = '';
   $('fw-dlg-code').value = '';
   if (!res) {
-    // A refused bundle is gone from the device; a wrong password is not.
-    if (!/password|code|attempts|clock/i.test($('fw-dlg-msg').textContent)) fwReady(null);
+    // After a wrong password, for example, the bundle is still on the device.
+    if ($('fw-dlg-msg').dataset.code === 'bundle_gone') fwReady(null);
     return;
   }
   $('fw-dlg').close();

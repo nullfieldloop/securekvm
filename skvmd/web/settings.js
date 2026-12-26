@@ -19,7 +19,10 @@ async function call(path, body, msgEl) {
   const data = await r.json().catch(() => ({}));
   if (r.status === 401) { stopViewer(); show('login'); throw new Error('logged out'); }
   if (!r.ok) {
-    if (msgEl) msgEl.textContent = data.error || ('failed (' + r.status + ')');
+    if (msgEl) {
+      msgEl.textContent = data.error || ('failed (' + r.status + ')');
+      msgEl.dataset.code = data.code || '';
+    }
     return null;
   }
   if (msgEl) msgEl.textContent = '';

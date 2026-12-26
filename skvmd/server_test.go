@@ -218,6 +218,44 @@ func TestResetNeedsThePassword(t *testing.T) {
 	}
 }
 
+// The page hides the Install button only if the server says that the uploaded
+// bundle is gone, and not after a wrong password.
+func TestInstallSaysIfTheBundleIsGone(t *testing.T) {
+	old := firmwareUpload
+	firmwareUpload = filepath.Join(t.TempDir(), "update.skvm")
+	t.Cleanup(func() { firmwareUpload = old })
+	k := newTestKVM(t, map[string]priv.Handler{"update.install": func(json.RawMessage) (any, error) {
+		return nil, errors.New("another update is being installed")
+	}})
+	c := k.login(t)
+	for _, tc := range []struct {
+		what, password string
+		upload         bool
+		status         int
+		code           string
+		left           bool
+	}{
+		{"wrong password", "not the password", true, http.StatusForbidden, "", true},
+		{"refused by privd", testPassword, true, http.StatusBadRequest, "bundle_gone", false},
+		{"nothing uploaded", testPassword, false, http.StatusBadRequest, "bundle_gone", false},
+	} {
+		if tc.upload {
+			if err := os.WriteFile(firmwareUpload, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w := k.do("POST", "/api/settings/firmware/install", `{"digest":"d","webPassword":"`+tc.password+`"}`, c)
+		var got struct{ Error, Code string }
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		if w.Code != tc.status || got.Code != tc.code || got.Error == "" {
+			t.Errorf("%s: %d %s", tc.what, w.Code, w.Body)
+		}
+		if _, err := os.Stat(firmwareUpload); (err == nil) != tc.left {
+			t.Errorf("%s: bundle left on the device: %v", tc.what, err == nil)
+		}
+	}
+}
+
 // Without privd the page still answers, and changes fail with an error.
 func TestWithoutPrivd(t *testing.T) {
 	k := newTestKVM(t, nil)

@@ -44,6 +44,7 @@ See [FEATURES.md](FEATURES.md).
 - A settings reset during an update no longer drops the update.
 - Small fixes in Settings: a message, a time zone, and labels for screen
   readers.
+- After a failed update, the page knows if the uploaded file is gone.
 
 ### Building
 
