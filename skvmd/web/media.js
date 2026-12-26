@@ -63,7 +63,7 @@ async function attachMedia(name) {
 
 async function detachMedia() {
   $('vm-msg').textContent = 'Detaching…';
-  if (await call('/api/media/detach', {}, $('vm-msg'))) $('vm-msg').textContent = 'Detached.';
+  if (await call('/api/media/detach', {}, $('vm-msg'))) said($('vm-msg'), 'Detached.');
   loadMedia();
 }
 

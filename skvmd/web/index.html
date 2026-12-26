@@ -369,7 +369,7 @@
           <p id="totp-status"></p>
           <div id="totp-off" hidden>
             <form id="totp-begin-form" class="inline-form">
-              <input type="password" id="totp-begin-pw" autocomplete="current-password" placeholder="Current password" required>
+              <input type="password" id="totp-begin-pw" aria-label="Current password" autocomplete="current-password" placeholder="Current password" required>
               <button type="submit">Turn on</button>
             </form>
             <div id="totp-enroll" hidden>
@@ -377,14 +377,14 @@
               <img id="totp-qr" alt="QR code for the authenticator app" width="246" height="246">
               <p class="mono" id="totp-secret"></p>
               <form id="totp-confirm-form" class="inline-form">
-                <input id="totp-confirm-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" required>
+                <input id="totp-confirm-code" aria-label="6-digit code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" required>
                 <button type="submit">Confirm</button>
               </form>
             </div>
           </div>
           <form id="totp-on" class="inline-form" hidden>
-            <input type="password" id="totp-off-pw" autocomplete="current-password" placeholder="Current password" required>
-            <input id="totp-off-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Code" required>
+            <input type="password" id="totp-off-pw" aria-label="Current password" autocomplete="current-password" placeholder="Current password" required>
+            <input id="totp-off-code" aria-label="Authenticator code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Code" required>
             <button type="submit" class="danger">Turn off</button>
           </form>
           <p id="totp-msg" class="muted" role="status"></p>
@@ -400,8 +400,8 @@
             <label class="check"><input type="checkbox" id="ssh-key-login"> Public key login</label>
             <label class="check"><input type="checkbox" id="ssh-pw-login"> Password login (root password)</label>
             <div class="inline-form">
-              <input type="password" id="ssh-auth-pw" autocomplete="current-password" placeholder="Web password" required>
-              <input id="ssh-auth-code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Code">
+              <input type="password" id="ssh-auth-pw" aria-label="Web password" autocomplete="current-password" placeholder="Web password" required>
+              <input id="ssh-auth-code" aria-label="Authenticator code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Code">
               <button type="submit">Apply</button>
             </div>
           </form>
@@ -414,8 +414,8 @@
             <label for="ssh-keys-text">Public keys to add, one per line (as in authorized_keys; no options)</label>
             <textarea id="ssh-keys-text" rows="3" spellcheck="false" placeholder="ssh-ed25519 AAAA... you@laptop"></textarea>
             <div class="inline-form">
-              <input type="password" id="ssh-keys-pw" autocomplete="current-password" placeholder="Web password">
-              <input id="ssh-keys-code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Code">
+              <input type="password" id="ssh-keys-pw" aria-label="Web password" autocomplete="current-password" placeholder="Web password">
+              <input id="ssh-keys-code" aria-label="Authenticator code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Code">
               <button type="button" id="ssh-keys-save">Add keys</button>
             </div>
             <p id="ssh-keys-msg" class="muted" role="status"></p>
@@ -594,8 +594,8 @@
             again, so its address may change. Holding the reset button for 10 seconds does the same (the LED
             blinks while it counts).</p>
           <form id="reset-form" class="inline-form">
-            <input type="password" id="reset-pw" autocomplete="current-password" placeholder="Web password" required>
-            <input id="reset-code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Code">
+            <input type="password" id="reset-pw" aria-label="Web password" autocomplete="current-password" placeholder="Web password" required>
+            <input id="reset-code" aria-label="Authenticator code" class="totp-only" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="Code">
             <button type="submit" class="danger">Reset all settings</button>
           </form>
           <p id="reset-msg" class="muted" role="status"></p>

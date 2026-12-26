@@ -279,7 +279,7 @@ function renderScreenController(c) {
   if (!c) return;
   let t = `${CTL_STATE[c.state] || c.state}. Repairs since start-up: ${c.repairs}.`;
   if (c.last_repair) {
-    t += ` Last repair ${new Date(c.last_repair).toLocaleString()}: ${c.last_reason}`;
+    t += ` Last repair ${fmtDate(c.last_repair)}: ${c.last_reason}`;
     t += c.last_code ? ` (fault code ${c.last_code}).` : '.';
   }
   if (c.firmware) t += ` Controller firmware ${c.firmware}.`;
