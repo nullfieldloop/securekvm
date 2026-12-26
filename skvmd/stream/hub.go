@@ -70,7 +70,7 @@ type Hub struct {
 	udpPort int
 	media   *webrtc.MediaEngine
 	ir      *interceptor.Registry
-	track   *webrtc.TrackLocalStaticSample
+	track   *webrtc.TrackLocalStaticRTP
 	audio   *webrtc.TrackLocalStaticSample
 	log     *log.Logger
 
@@ -142,9 +142,7 @@ func NewHub(open Opener, udpPort int, logger *log.Logger) (*Hub, error) {
 		return nil, err
 	}
 
-	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{
-		MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: h264Fmtp,
-	}, "video", "skvm")
+	track, err := newVideoTrack()
 	if err != nil {
 		return nil, err
 	}
@@ -264,8 +262,9 @@ const (
 )
 
 // Switching tells the hub that another computer is being selected (true) and
-// that it has been (false). No video of the computer before is sent after
-// Switching(true), and Status is "switching" instead of "streaming".
+// that it has been (false). After Switching(true), at most the picture that is
+// being sent is still of the computer before, and Status is "switching"
+// instead of "streaming".
 func (h *Hub) Switching(on bool) {
 	h.holdMu.Lock()
 	defer h.holdMu.Unlock()
@@ -619,8 +618,11 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 	} else {
 		close(audioDone)
 	}
-	defer func() { <-audioDone; close(done) }()
-	last := time.Now() // across reopens, so a resolution change keeps real-time timestamps
+	// One sender across reopens, so a resolution change keeps real-time
+	// timestamps. Few pictures wait: each one makes the video older.
+	frames, sent := make(chan frame, 2), make(chan struct{})
+	go h.sendVideo(frames, stop, sent)
+	defer func() { close(frames); <-sent; <-audioDone; close(done) }()
 	sleep := func(d time.Duration) bool {
 		select {
 		case <-stop:
@@ -698,19 +700,9 @@ func (h *Hub) run(stop <-chan struct{}, done chan<- struct{}) {
 				h.wantIDR.Store(true) // the first one sent must stand alone
 				continue
 			}
-			h.logSwitch(true, "first picture sent, %d bytes, key frame %t", len(au), key)
-			now := time.Now()
-			d := now.Sub(last)
-			// Timestamps follow real time, gaps included (no signal, a
-			// resolution change), so audio and video stay in sync.
-			if d <= 0 {
-				d = time.Second / 60
-			}
-			d = min(d, 30*time.Second)
-			last = now
-			if err := h.track.WriteSample(pionmedia.Sample{Data: au, Duration: d}); err != nil &&
-				!errors.Is(err, io.ErrClosedPipe) {
-				h.log.Printf("video write: %v", err)
+			select {
+			case frames <- frame{au, key, time.Now()}:
+			case <-stop: // the loop ends above
 			}
 		}
 	}
