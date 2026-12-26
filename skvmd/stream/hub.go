@@ -104,10 +104,11 @@ type Hub struct {
 	// Optional audit hook: event, client address, detail.
 	event func(event, addr, detail string)
 
-	mu    sync.Mutex
-	peers map[*webrtc.PeerConnection]*peer
-	stop  chan struct{}
-	done  chan struct{}
+	mu      sync.Mutex
+	peers   map[*webrtc.PeerConnection]*peer
+	joining int           // offers being answered: each has a viewer's place
+	stop    chan struct{} // ends the pipeline; nil while none is wanted
+	done    chan struct{} // closed when the last pipeline started has ended
 }
 
 // peer is one viewer: its client address and the check that its login
@@ -194,7 +195,7 @@ func (h *Hub) apiLocked() (*webrtc.API, error) {
 	if addrs == "" {
 		return nil, errors.New("no network address yet")
 	}
-	if h.api != nil && (addrs == h.apiAddrs || len(h.peers) > 0) {
+	if h.api != nil && (addrs == h.apiAddrs || len(h.peers)+h.joining > 0) {
 		return h.api, nil
 	}
 	if h.conn != nil {
@@ -325,15 +326,25 @@ func (h *Hub) Answer(ctx context.Context, offer webrtc.SessionDescription, addr 
 		return nil, errors.New("no live session")
 	}
 	h.mu.Lock()
-	if len(h.peers) >= MaxViewers {
+	if len(h.peers)+h.joining >= MaxViewers {
 		h.mu.Unlock()
 		return nil, ErrBusy
 	}
 	api, err := h.apiLocked()
-	h.mu.Unlock()
 	if err != nil {
+		h.mu.Unlock()
 		return nil, err
 	}
+	h.joining++
+	h.mu.Unlock()
+	joined := false
+	defer func() {
+		if !joined {
+			h.mu.Lock()
+			h.joining--
+			h.mu.Unlock()
+		}
+	}()
 
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
@@ -422,11 +433,19 @@ func (h *Hub) Answer(ctx context.Context, offer webrtc.SessionDescription, addr 
 	}
 
 	h.mu.Lock()
+	joined = true
+	h.joining--
 	h.peers[pc] = &peer{addr: addr, alive: alive}
 	h.emit("viewer_connect", addr, "")
 	if h.stop == nil {
-		h.stop, h.done = make(chan struct{}), make(chan struct{})
-		go h.run(h.stop, h.done)
+		before, stop, done := h.done, make(chan struct{}), make(chan struct{})
+		h.stop, h.done = stop, done
+		go func() {
+			if before != nil {
+				<-before // the capture opens once at a time
+			}
+			h.run(stop, done)
+		}()
 	}
 	h.mu.Unlock()
 	return pc.LocalDescription(), nil
@@ -486,7 +505,7 @@ func (h *Hub) remove(pc *webrtc.PeerConnection) {
 		if len(h.peers) == 0 && h.stop != nil {
 			close(h.stop)
 			done := h.done
-			h.stop, h.done = nil, nil
+			h.stop = nil
 			h.mu.Unlock()
 			<-done
 			_ = pc.Close()

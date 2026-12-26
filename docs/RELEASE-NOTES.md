@@ -37,6 +37,8 @@ See [FEATURES.md](FEATURES.md).
 - Smooth video at 2560x1440 and 3840x2160: the encoder reads the picture
   without a copy, and large pictures are sent in small groups of packets.
 - The automatic checks also compile and test the main program.
+- Never more than four viewers, also when they connect at the same moment. A
+  quick reconnect no longer waits for the capture.
 
 ### Building
 
