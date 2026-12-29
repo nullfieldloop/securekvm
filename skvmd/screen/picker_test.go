@@ -81,29 +81,30 @@ func TestPicker(t *testing.T) {
 }
 
 func TestBoxAt(t *testing.T) {
-	seen := map[int]int{}
-	for x := -5; x < Width+5; x++ {
-		seen[boxAt(x, 80)]++
-	}
-	for b := 1; b <= boxes; b++ {
-		if seen[b] != boxW {
-			t.Errorf("box %d is %d wide, want %d", b, seen[b], boxW)
+	for _, lock := range []bool{false, true} {
+		seen := map[int]int{}
+		for x := -5; x < Width+5; x++ {
+			seen[boxAt(x, 80, lock)]++
 		}
-	}
-	if boxAt(80, -1) != 0 || boxAt(80, Height) != 0 {
-		t.Error("a box outside the page")
-	}
-	// The panel position of a pixel leads back to it.
-	src := image.NewRGBA(image.Rect(0, 0, Width, Height))
-	src.Pix[src.PixOffset(500, 20)] = 255
-	dst := ToPanel(src)
-	for y := 0; y < PanelH; y++ {
-		for x := 0; x < PanelW; x++ {
-			if dst.Pix[dst.PixOffset(x, y)] == 255 {
-				if gx, gy := FromPanel(x, y); gx != 500 || gy != 20 {
-					t.Errorf("panel %d,%d is page %d,%d", x, y, gx, gy)
-				}
+		n := boxes
+		if lock {
+			n = boxLock
+		}
+		page := image.Rect(boxGap, 0, Width-boxGap+1, Height)
+		for b := 1; b <= n; b++ {
+			r := boxRect(b, lock)
+			if seen[b] != r.Dx() || r.Dx() < 70 || !r.In(page) {
+				t.Errorf("lock %v: box %d at %v takes %d", lock, b, r, seen[b])
 			}
+			if b > 1 && r.Min.X-boxRect(b-1, lock).Max.X < boxGap {
+				t.Errorf("lock %v: box %d is too close to the one before", lock, b)
+			}
+		}
+		if boxAt(80, -1, lock) != 0 || boxAt(80, Height, lock) != 0 {
+			t.Error("a box outside the page")
+		}
+		if !lock && seen[boxLock] != 0 {
+			t.Error("a box to lock without a lock")
 		}
 	}
 }
@@ -179,16 +180,52 @@ func TestWaitPick(t *testing.T) {
 	}
 }
 
-// After a switch the picker only shows the choice if there is a PIN.
-func TestResult(t *testing.T) {
-	var p picker
-	for _, pin := range []bool{true, false} {
-		p.result(t0, pin)
-		if !p.open || p.show != pin {
-			t.Errorf("pin %v: %+v", pin, p)
-		}
-		if p.expire(t0.Add(pickDone)); p.open || p.show {
-			t.Errorf("pin %v: still there: %+v", pin, p)
-		}
+// guard is a PIN lock that takes the touches while it is locked.
+type guard struct {
+	locked bool
+	taps   []image.Point
+}
+
+func (g *guard) Tap(p image.Point) bool { g.taps = append(g.taps, p); return g.locked }
+func (g *guard) On() bool               { return true }
+func (g *guard) LockNow(string) error   { g.locked = true; return nil }
+
+// Whoever gets a finger when it comes down gets it until it is up.
+func TestRoute(t *testing.T) {
+	g := &guard{locked: true}
+	s := &Screen{guard: g, poke: make(chan struct{}, 1)}
+	var o owner
+	send := func(ms int, down bool) touch {
+		return s.route(&o, touch{down: down, x: 50, y: 60, at: t0.Add(time.Duration(ms) * time.Millisecond)})
+	}
+	if !send(0, true).locks {
+		t.Fatal("a touch got past the lock")
+	}
+	g.locked = false // that was the last key of the right PIN
+	if !send(20, true).locks || !send(100, false).locks {
+		t.Error("the finger on the keypad went on to the picker")
+	}
+	if !send(110, true).locks || !send(300, false).locks || len(g.taps) != 1 {
+		t.Errorf("a flicker counts as another touch: %v", g.taps)
+	}
+	if send(1000, true).locks || len(g.taps) != 2 || g.taps[1] != image.Pt(50, 60) {
+		t.Errorf("a new touch: %v", g.taps)
+	}
+	g.locked = true
+	if send(1050, false).locks {
+		t.Error("the end of a touch changed hands")
+	}
+
+	// A message covers the page: what is behind it can't be meant.
+	s.Message("Computer 2", "", time.Hour)
+	g.locked = false
+	if !send(2000, true).covered || s.msg.Load() != nil {
+		t.Error("the message is still there")
+	}
+	p := picker{open: true, until: t0.Add(time.Hour)}
+	box := boxRect(2, false).Min.X + 20
+	p.touch(touch{down: true, covered: true, x: box, y: 80, at: t0.Add(3 * time.Second)}, keep)
+	if got := p.touch(touch{x: box, y: 80, at: t0.Add(3100 * time.Millisecond)}, keep); got != 0 {
+		t.Errorf("chose %d behind a message", got)
 	}
 }

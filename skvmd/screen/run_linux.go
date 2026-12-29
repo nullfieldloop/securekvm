@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"skvmd/frontpin"
 	"skvmd/settings"
 )
 
@@ -23,9 +22,13 @@ import (
 // clock is set, then the date and time; the backlight follows the setting's
 // level and dimming periods. Touching it can open the picker (picker.go).
 type Screen struct {
+	d      panel
 	poke   chan struct{}
 	ready  atomic.Bool
-	prompt atomic.Value // string: a change waiting for the reset button
+	prompt atomic.Value // string: a change waiting for the button
+	msg    atomic.Pointer[message]
+	page   atomic.Pointer[customPage]
+	locked atomic.Bool
 	log    *log.Logger
 
 	ctlPath  string // the controller driver's status, "" if none
@@ -33,12 +36,22 @@ type Screen struct {
 	mu       sync.Mutex
 	ctl      *Controller // last read
 
-	touches chan touch // nil without touch input or a port switch
-	picks   chan pick  // the last choice, for WaitPick
-	names   []string   // the computers' names (under mu)
-	pin     *frontpin.Store
-	event   func(name, detail string) // for the audit log
-	waiting chan struct{}             // closed when another WaitPick takes over (under mu)
+	touches chan touch
+	picks   chan pick     // the last choice, for WaitPick
+	in      touchInput    // nil without touch input or a port switch
+	guard   Guard         // set before touches are read
+	open    atomic.Bool   // open the picker
+	waiting chan struct{} // closed when another WaitPick takes over (under mu)
+}
+
+// Guard is the PIN lock (skvmd/pinlock). It is asked first about every
+// touch.
+type Guard interface {
+	// Tap is a finger that comes down on the page. It reports whether the
+	// lock took it; the picker gets it otherwise.
+	Tap(p image.Point) bool
+	On() bool
+	LockNow(how string) error
 }
 
 // pick is a computer chosen on the picker.
@@ -51,12 +64,20 @@ type pick struct {
 // more, so nothing switches long after someone touched the screen.
 const pickValid = 3 * time.Second
 
+// message is shown over everything else until its time is up.
+type message struct {
+	title, sub string
+	until      time.Time
+}
+
+func (m *message) shown(now time.Time) bool { return now.Before(m.until) }
+
 // clockValid: before the clock is set (no RTC; NTP not synced yet) the time
 // reads 1970.
 func clockValid(t time.Time) bool { return t.Year() >= 2025 }
 
 // Start opens the display and starts drawing; nil if there is no display.
-func Start(logger *log.Logger, pin *frontpin.Store, event func(name, detail string)) *Screen {
+func Start(logger *log.Logger) *Screen {
 	if !settings.ScreenPresent() {
 		return nil
 	}
@@ -65,14 +86,20 @@ func Start(logger *log.Logger, pin *frontpin.Store, event func(name, detail stri
 		logger.Printf("front display: %v", err)
 		return nil
 	}
-	var in io.ReadCloser
+	var in touchInput
 	if sw, _ := settings.Switch(); sw.Present {
-		if in, err = openTouch(); err != nil {
+		if f, err := openTouch(); err != nil {
 			logger.Printf("front display: %v", err)
+		} else {
+			f.Close()
+			in = openTouch
 		}
 	}
-	return start(d, in, logger, pin, event)
+	return start(d, in, logger)
 }
+
+// touchInput opens the touch input.
+type touchInput func() (io.ReadCloser, error)
 
 // panel is the display (drm_linux.go).
 type panel interface {
@@ -82,19 +109,76 @@ type panel interface {
 }
 
 // start runs the display d; in is its touch input, nil for none.
-func start(d panel, in io.ReadCloser, logger *log.Logger, pin *frontpin.Store, event func(name, detail string)) *Screen {
-	s := &Screen{pin: pin, event: event, poke: make(chan struct{}, 1), log: logger, ctlPath: findController(), picks: make(chan pick, 1)}
+func start(d panel, in touchInput, logger *log.Logger) *Screen {
+	s := &Screen{poke: make(chan struct{}, 1), log: logger, ctlPath: findController(),
+		picks: make(chan pick, 1), touches: make(chan touch), in: in}
 	s.prompt.Store("")
-	if in != nil {
-		s.touches = make(chan touch)
-		go func() {
-			err := readTouches(in, time.Now, func(t touch) { s.touches <- t })
-			logger.Printf("front display: touch: %v", err)
-			in.Close()
-		}()
-	}
-	go s.run(d)
+	s.d = d
 	return s
+}
+
+// Run starts drawing and reading the touches. The lock comes first (nil for
+// none), so no touch gets past it.
+func (s *Screen) Run(g Guard) {
+	if s == nil {
+		return
+	}
+	s.guard = g
+	go s.run(s.d)
+	if s.in != nil {
+		go s.readTouches()
+	}
+}
+
+// readTouches reads the touches for as long as the program runs.
+func (s *Screen) readTouches() {
+	for failed := false; ; time.Sleep(5 * time.Second) {
+		in, err := s.in()
+		if err == nil {
+			failed = false
+			var o owner
+			err = readTouches(in, time.Now, func(t touch) { s.touches <- s.route(&o, t) })
+			in.Close()
+		}
+		if !failed {
+			s.log.Printf("front display: touch: %v", err)
+		}
+		failed = true
+	}
+}
+
+// owner is who gets the reports of the finger on the screen. The one that got
+// it when it came down also gets the rest, so the finger on a key of the lock
+// doesn't end up on the picker behind it.
+type owner struct {
+	down, lock bool
+	up         time.Time
+}
+
+// flicker: a finger that seems to leave and come back sooner is still the
+// same press, so one press never gives two digits.
+const flicker = 60 * time.Millisecond
+
+// route marks a report that is for the lock.
+func (s *Screen) route(o *owner, t touch) touch {
+	switch {
+	case t.lost:
+		*o = owner{}
+	case t.down && !o.down:
+		o.down = true
+		if o.lock && t.at.Sub(o.up) < flicker {
+			break
+		}
+		if m := s.msg.Load(); m != nil {
+			t.covered = m.shown(t.at)
+			s.Message("", "", 0) // it may cover the keys
+		}
+		o.lock = s.guard != nil && s.guard.Tap(image.Pt(t.x, t.y))
+	case !t.down:
+		o.down, o.up = false, t.at
+	}
+	t.locks = o.lock
+	return t
 }
 
 // Refresh redraws now (after a setting changed).
@@ -108,38 +192,46 @@ func (s *Screen) Refresh() {
 	}
 }
 
-// Prompt shows a change waiting for the reset button ("" for none): the
-// owner checks on the device itself what the press will confirm.
+// Message shows a short message for d; an empty title ends it.
+func (s *Screen) Message(title, sub string, d time.Duration) {
+	if s == nil {
+		return
+	}
+	if title == "" {
+		s.msg.Store(nil)
+	} else {
+		s.msg.Store(&message{title, sub, time.Now().Add(d)})
+	}
+	s.Refresh()
+}
+
+// Prompt shows a change waiting for the button ("" for none): the owner
+// checks on the device itself what the press will confirm. It ends a
+// message.
 func (s *Screen) Prompt(summary string) {
 	if s == nil {
 		return
 	}
+	s.msg.Store(nil)
 	s.prompt.Store(summary)
 	s.Refresh()
 }
 
-// Touch reports whether the display can be used to choose a computer.
-func (s *Screen) Touch() bool { return s != nil && s.touches != nil }
+// Touch reports whether the display can be touched.
+func (s *Screen) Touch() bool { return s != nil && s.in != nil }
 
-// SetNames sets the names the picker shows, one per port.
-func (s *Screen) SetNames(names []string) {
+// CanPick reports whether a touch opens the picker now.
+func (s *Screen) CanPick() bool {
+	return s.Touch() && s.ready.Load() && s.prompt.Load().(string) == "" && settings.Screen().TouchSwitch
+}
+
+// OpenPicker opens it without a touch, after the right PIN.
+func (s *Screen) OpenPicker() {
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	s.names = append([]string(nil), names...)
-	s.mu.Unlock()
+	s.open.Store(true)
 	s.Refresh()
-}
-
-// name is a port's name, "" if it has none.
-func (s *Screen) name(port int) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if port < 1 || port > len(s.names) {
-		return ""
-	}
-	return s.names[port-1]
 }
 
 // WaitPick waits for someone to choose a computer on the display and
@@ -183,6 +275,37 @@ func (s *Screen) choose(port int, now time.Time) {
 	default:
 	}
 	s.picks <- pick{port, now} // only run sends, so there is room
+}
+
+// customPage is shown in place of the clock or a prompt; id tells pages
+// apart.
+type customPage struct {
+	id  string
+	img *image.RGBA
+}
+
+// Locked marks the clock while the device is locked, and says so when a
+// change waits for the button.
+func (s *Screen) Locked(on bool) {
+	if s == nil {
+		return
+	}
+	s.locked.Store(on)
+	s.Refresh()
+}
+
+// Page shows img in place of the clock or a prompt until it is called with nil. id
+// changes when the picture does.
+func (s *Screen) Page(id string, img *image.RGBA) {
+	if s == nil {
+		return
+	}
+	if img == nil {
+		s.page.Store(nil)
+	} else {
+		s.page.Store(&customPage{id, img})
+	}
+	s.Refresh()
 }
 
 // Ready switches from the boot screen to the clock once it is set.
@@ -278,10 +401,7 @@ func (s *Screen) run(d panel) {
 		bl        = findBacklight()
 		failed    bool
 		pk        picker
-		kp        keypad
-		pinSeen   = s.pin.Changes()
-		moving    pick      // the choice skvmd is switching to
-		used      time.Time // the last touch since the right PIN
+		moving    pick // the choice skvmd is switching to
 	)
 	for {
 		if s.checkController(d) {
@@ -295,32 +415,46 @@ func (s *Screen) run(d panel) {
 		)
 		prompt := s.prompt.Load().(string)
 		var sw settings.SwitchState
-		if n := s.pin.Changes(); n != pinSeen { // set or removed: start again
-			pinSeen, used = n, time.Time{}
-			pk.close()
-			kp.close()
+		msg := s.msg.Load()
+		page := s.page.Load()
+		locked := s.locked.Load()
+		if msg != nil && !msg.shown(time.Now()) {
+			msg = nil
 		}
-		kp.expire(time.Now())
-		if pk.expire(time.Now()); prompt != "" || !cfg.TouchSwitch || !s.ready.Load() {
+		wanted := s.open.Swap(false)
+		if pk.expire(time.Now()); prompt != "" || locked || !cfg.TouchSwitch || !s.ready.Load() {
 			pk.close()
-			kp.close()
-			moving, used = pick{}, time.Time{}
-		} else if pk.open || moving.port != 0 {
-			sw, _ = settings.Switch()
+			moving = pick{}
+		} else {
+			if wanted {
+				pk.show(time.Now(), time.Duration(cfg.PickerSeconds)*time.Second)
+			}
+			if pk.open || moving.port != 0 {
+				sw, _ = settings.Switch()
+				sw.Names = settings.SwitchNames()
+			}
 			if moving.port != 0 && sw.Port == moving.port { // done: show it
 				moving = pick{}
-				pk.result(time.Now(), s.pin.Enabled())
+				pk.show(time.Now(), pickDone)
 			} else if moving.port != 0 && time.Since(moving.at) > pickGiveUp {
 				s.log.Printf("front display: computer %d was chosen but not switched to", moving.port)
 				moving = pick{}
-				pk.result(time.Now(), s.pin.Enabled())
+				pk.show(time.Now(), pickDone)
 			}
 		}
-		var locked time.Duration
-		if kp.open {
-			locked = s.pin.Wait()
+		if !pk.open { // not while someone looks at it: the boxes would move
+			pk.lock = s.guard != nil && s.guard.On()
 		}
 		switch {
+		case msg != nil:
+			text = "message\n" + msg.title + "\n" + msg.sub
+			draw = func() error { return d.Show(ToPanel(Message(msg.title, msg.sub))) }
+		case page != nil:
+			text = "page\n" + page.id
+			draw = func() error { return d.Show(ToPanel(page.img)) }
+		case prompt != "" && locked:
+			text = "unlock\n" + prompt
+			draw = func() error { return d.Show(ToPanel(ConfirmLocked(prompt))) }
 		case prompt != "":
 			text = "confirm\n" + prompt
 			draw = func() error { return d.Show(ToPanel(Confirm(prompt))) }
@@ -328,32 +462,25 @@ func (s *Screen) run(d panel) {
 			text = "boot"
 			draw = func() error { return d.Show(ToPanel(Splash("Starting…"))) }
 		case moving.port != 0:
-			name := s.name(moving.port)
-			if name == "" {
-				name = "computer " + strconv.Itoa(moving.port)
-			}
+			name := settings.ComputerName(sw.Names, moving.port)
 			text = "moving\n" + name
 			draw = func() error { return d.Show(ToPanel(Moving(name))) }
 		case pk.open && sw.Present:
 			ports := make([]Port, len(sw.Ports))
 			for i, p := range sw.Ports {
-				ports[i] = Port{Name: s.name(p.Port), Selected: p.Port == sw.Port, HDMI: p.HDMI, USB: p.USB}
+				ports[i] = Port{Name: sw.Names[p.Port-1], Selected: p.Port == sw.Port, HDMI: p.HDMI, USB: p.USB}
 			}
-			text = fmt.Sprintf("picker\n%+v", ports)
-			draw = func() error { return d.Show(ToPanel(Picker(ports))) }
-		case kp.open && locked > 0:
-			text = "locked\n" + (locked + time.Second - 1).Truncate(time.Second).String()
-			draw = func() error { return d.Show(ToPanel(Locked(locked))) }
-		case kp.open:
-			kp.mix(cfg.ScramblePIN)
-			order, n, wrong, key := kp.order, len(kp.digits), kp.wrong, kp.pressed()
-			text = fmt.Sprintf("keypad\n%s %d %v %d", order, n, wrong, key)
-			draw = func() error { return d.Show(ToPanel(Keypad(order, n, wrong, key))) }
+			lock := pk.lock
+			text = fmt.Sprintf("picker\n%+v %v", ports, lock)
+			draw = func() error { return d.Show(ToPanel(Picker(ports, lock))) }
 		case !clockValid(now):
 			text = "noclock"
 			draw = func() error { return d.Show(ToPanel(Splash("Waiting for the time"))) }
 		default:
 			c, dt := cfg.Texts(now)
+			if locked {
+				dt = strings.TrimPrefix(dt+" · Locked", " · ")
+			}
 			text = c + "\n" + dt
 			draw = func() error { return d.Show(ToPanel(Clock(c, dt))) }
 		}
@@ -372,7 +499,7 @@ func (s *Screen) run(d panel) {
 		if clockValid(now) && prompt == "" {
 			level = cfg.LevelAt(now)
 		}
-		if (prompt != "" || pk.open || kp.open || moving.port != 0) && level < 50 { // readable even while dimmed or off
+		if (prompt != "" || msg != nil || page != nil || pk.open || moving.port != 0) && level < 50 { // readable even while dimmed or off
 			level = 50
 		}
 		if level != lastLevel && bl.set(level) == nil {
@@ -387,14 +514,11 @@ func (s *Screen) run(d panel) {
 		if s.ctlPath != "" && wait > controllerCheckEvery {
 			wait = controllerCheckEvery
 		}
+		if msg != nil {
+			wait = min(wait, max(time.Until(msg.until), 0))
+		}
 		if pk.open {
 			wait = min(wait, max(time.Until(pk.until), 0))
-		}
-		if kp.open {
-			wait = min(wait, max(time.Until(kp.until), 0))
-			if locked > 0 {
-				wait = min(wait, time.Second)
-			}
 		}
 		if moving.port != 0 {
 			wait = 100 * time.Millisecond
@@ -407,37 +531,23 @@ func (s *Screen) run(d panel) {
 			case <-timer.C:
 				again = true
 			case t := <-s.touches:
-				if !cfg.TouchSwitch || !s.ready.Load() || moving.port != 0 || s.prompt.Load().(string) != "" {
-					pk, kp = picker{last: t.at}, keypad{last: t.at}
+				if t.locks || s.locked.Load() || !cfg.TouchSwitch || !s.ready.Load() || moving.port != 0 || s.prompt.Load().(string) != "" {
+					pk.down, pk.armed, pk.last = false, false, t.at
 					continue
-				}
-				keep := time.Duration(cfg.PickerSeconds) * time.Second
-				unlocked := t.at.Sub(used) < time.Duration(cfg.PINSeconds)*time.Second
-				if (!pk.open || pk.show) && s.pin.Enabled() && !unlocked {
-					before := kp
-					if pk.show {
-						pk.close()
-					}
-					if s.pin.Wait() > 0 {
-						// Nothing to type now; a touch shows how long.
-						kp = keypad{open: true, until: t.at.Add(keypadTime), last: t.at}
-					} else if kp.touch(t) && s.unlock(&kp) {
-						used = time.Now()
-						pk = picker{open: true, until: used.Add(keep), last: used}
-					}
-					again = kp.open != before.open || kp.digits != before.digits ||
-						kp.wrong != before.wrong || kp.pressed() != before.pressed()
-					continue
-				}
-				if unlocked {
-					used = t.at
 				}
 				wasOpen := pk.open
-				if port := pk.touch(t, keep); port != 0 {
+				box := pk.touch(t, time.Duration(cfg.PickerSeconds)*time.Second)
+				switch {
+				case box == boxLock:
 					pk.close()
-					if cur, err := settings.Switch(); err == nil && cur.Port != port {
-						moving = pick{port, t.at}
-						s.choose(port, t.at)
+					if err := s.guard.LockNow("on the device"); err != nil {
+						s.log.Printf("front display: %v", err)
+					}
+				case box != 0:
+					pk.close()
+					if cur, err := settings.Switch(); err == nil && cur.Port != box {
+						moving = pick{box, t.at}
+						s.choose(box, t.at)
 					}
 				}
 				again = pk.open != wasOpen
@@ -445,23 +555,6 @@ func (s *Screen) run(d panel) {
 		}
 		timer.Stop()
 	}
-}
-
-// unlock tries the PIN on the number pad, and closes it if it is right.
-func (s *Screen) unlock(kp *keypad) bool {
-	ok, wrong := s.pin.Check(kp.digits)
-	kp.digits, kp.order = "", ""
-	if ok {
-		kp.close()
-		return true
-	}
-	kp.wrong = true
-	detail := fmt.Sprintf("%d in a row", wrong)
-	if w := s.pin.Wait(); w > 0 {
-		detail += ", locked for " + w.Round(time.Second).String()
-	}
-	s.event("front_pin_wrong", detail)
-	return false
 }
 
 const pickGiveUp = 10 * time.Second // a switch takes a second or two

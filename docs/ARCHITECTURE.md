@@ -73,7 +73,7 @@ The shared code talks to hardware only through standard Linux interfaces:
 
 - Base: Rockchip's `rockchip-linux/kernel` develop-6.1 (GPL-2.0), pinned in
   `sources.lock` (6.1.172), brought to the latest 6.1 stable release
-  (6.1.195) by merging upstream's stable tag onto it; the merge, with each
+  (6.1.196) by merging upstream's stable tag onto it; the merge, with each
   conflict resolution, is in `kernel/stable/`. Rockchip's develop-6.12
   now supports the RV1126B too; moving to it is a separate port
   (`sources.lock`), and a mainline board layer is a later phase.
@@ -141,14 +141,33 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   remembers the port in `/data/switch-port` and selects it again at start.
   `GET /api/switch` reads the state (also in `/api/status`), `POST
   /api/switch {"port": n}` switches (audited as `port_switched`). The
-  viewer shows buttons 1-4 next to the status, marking ports with nothing
+  viewer has a menu of the computers, which says where nothing is
   connected.
+- Names of the computers (`settings/switchnames.go`, Settings → System →
+  Computers): up to 24 characters each, in `/data/switch-names.json`, kept
+  by the root helper. It refuses two computers with the same name and
+  characters the front display's font lacks. `/api/status` and `/api/switch`
+  carry them; the audit log records a switch as `port 3 (name)`.
 - Device tree `kernel/dts/rv1126bp-gl-rm4-poe.dts` (+ `-cam.dtsi`): the
   RM1PE's with the GSV chips in place of the LT6911C, the USB host supply
   on its RM4PE pin, and the RM4PE's GPIO lines. Kernel fragment
   `kernel/rm4pe.config` on top of the RM1PE's.
-- The RM4PE has the RM1PE's reset button but no status LED on its lines,
-  so the root helper drives no LED there (`settings/board.go`).
+- The RM4PE's front button is on the same GPIO line as the RM1PE's reset
+  button. It has no status LED on the RM1PE's lines, so the root helper
+  drives no LED there (`settings/board.go`).
+- Front button (`buttonwatch.go`, `button/gesture.go`, `portbutton`): a tap
+  (under 1 second) chooses the next computer with video or USB connected.
+  The choice counts 0.7 seconds after the last tap, so passing a computer
+  doesn't connect the keyboard to it. The web service makes the switch, as
+  it must stop its typing first: it waits for the choice in the root
+  helper's `switch.wait` and audits it as `port_switched`. If it doesn't
+  take the choice or carry it out, the root helper switches by itself, so
+  the button also works without it. While a change waits for a
+  confirmation, a tap does nothing. `/data/button-switch-off` (Settings →
+  System → Front button) turns taps off.
+- Every switch (`switchTo` in `server.go`) first ends a paste or key
+  combination and releases all keys, and drops the viewers' live input
+  until 2 seconds after it (`hid.Typer` Stop, Resume and Live).
 - Front display: a 172×640 MIPI-DSI panel (one lane, the stock firmware's
   init sequence and timings) with a PWM backlight, mounted as a 640×172
   landscape strip; pages are drawn in landscape and turned a quarter
@@ -166,9 +185,12 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   time format (24 or 12 hour, with or without seconds), the date format (or
   none), the brightness, and up to eight dimming periods (from/to times and
   a level; 0% turns the backlight off). Text uses the Go fonts
-  (golang.org/x/image, BSD). If the owner turns it on
-  (off by default), a touch shows the four computers and a tap on one switches
-  to it.
+  (golang.org/x/image, BSD). Touches come from the controller's driver as
+  the input device "SecureKVM front touch", which only root can read
+  (`skvmd/screen/touch_linux.go`). Each touch goes to the PIN lock first
+  (`skvmd/pinlock`). If the lock doesn't want it and the owner turned on
+  switching by touch (off by default), it shows the four computers and a tap
+  on one switches to it. While there is a PIN, that page also has a Lock box.
 - Screen controller keep-alive (`kernel/drivers/misc/axs15205.c`, I2C5,
   0x3b): the panel's controller (AXS15205, display and touch in one chip)
   runs firmware that watches for faults such as electrostatic discharge,
@@ -183,8 +205,8 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   uses) and pulses the reset when the controller sends a fault code
   (0xa0, 0xb0, 0xc0), sends nothing for three checks, or does not answer
   on I2C; repeated resets that don't bring it back back off up to ten
-  minutes. The driver passes on the first finger as an
-  input device that only root can open. It never writes the
+  minutes. The driver passes on the first finger as an input device that
+  only root can open. It never writes the
   controller's firmware. sysfs, root only: `status` (state, repairs, the
   last repair's time and reason, the last fault code, the firmware
   version). The root helper reads it every two seconds and, after a
@@ -192,10 +214,30 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   and init sequence again; on test, that is what brought a silent
   controller back, more than the touch reset alone); Settings → System → Front display shows it, read only.
 - Local console (monitor, keyboard and mouse plugged into the KVM itself):
-  the stock firmware has no software for it beyond setting the related
-  lines once at start (HDMI output enable, the local USB host routing, the
-  USB hub resets), and SecureKVM sets them the same way. **The local console
-  has not been tested**; treat it as unsupported until it is.
+  the HDMI chips pass the selected computer's picture on to the monitor (the
+  SoC can't draw there), and the USB ports reach that computer through hubs,
+  not through the SoC, so SecureKVM sees neither. The switch driver turns
+  them off and on: `local_usb` (two lines and the hub's reset) and
+  `local_monitor` (the HDMI side's 5 V, without which there is no capture
+  either). They are off until the root helper turns them on at start.
+- PIN lock (`pinlock`, Settings → System → PIN lock, off by default): locked,
+  the front button only resets the settings, and the local console is off,
+  except for the monitor while the web service reports a viewer (every 1.5
+  seconds; it counts for 6). The PIN is 4 to 8 digits, typed on the front
+  screen; its bcrypt hash and the idle time are in `/data/pin-lock.json`. A
+  file that can't be read counts as locked. After three wrong PINs each try
+  has to wait, 30 seconds at first and doubling up to 15 minutes; the count
+  is saved before a PIN is checked (`/data/pin-fails`), so cutting the power
+  doesn't help. The digits can get a new order each time the keypad is shown
+  (Settings → System → Front display). It locks at every start of the root helper, from the web
+  page or the front screen, and after the idle time without a touch or a
+  press of the button, with a warning first. Turning it on, changing the PIN
+  and turning it off are asked for on the web page with the web password (and a code if two-factor login is on), and
+  take effect when the PIN is typed on the device (`confirm`, like root-level
+  changes with the button); a locked device has to be unlocked first, so that a PIN typed to
+  unlock approves nothing else. Root-level changes need an unlocked device
+  too. It doesn't stop someone who unplugs the computer from the KVM, or who
+  resets all settings with the button (10 seconds), which deletes the PIN.
 - Build: `scripts/in-container.sh scripts/build-image.sh rm4pe` (Buildroot
   `securekvm_rm4pe_defconfig`; the board layer in
   `br2-external/board/common` is shared and takes the board name).
@@ -206,8 +248,8 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   at 30 fps, switching moves the input (it locks again about 3 s later),
   and a UDC soft disconnect is enough to move the keyboard and mouse: each
   computer enumerates them within a second (GL's firmware unbinds the USB
-  controller instead). The viewer shows the 4K input and switches ports
-  from its buttons.
+  controller instead). The viewer shows the 4K input and changes computers
+  from its menu.
 
 ### Hardware encoder
 
@@ -230,7 +272,8 @@ the in-tree driver and `kmpp` must not be used together.
 
 ## Userland
 
-- Upstream Buildroot LTS with `BR2_EXTERNAL=SECUREKVM`, built in a container,
+- Upstream Buildroot (the current release's branch, pinned in
+  `sources.lock`) with `BR2_EXTERNAL=SECUREKVM`, built in a container,
   aiming for reproducible output. BusyBox init, read-only squashfs root,
   persistent settings on `/data` only.
 - KVM server: **skvmd** (`skvmd/`, Go + a small C layer), purpose-built:
@@ -313,7 +356,7 @@ Sections:
 | Security | HTTPS certificate (CSR with an on-device key, install a certificate and key, or self-signed); HTTP→HTTPS redirect (off by default); two-factor login (QR enrollment); web password; SSH login methods (public key on, password off by default; at least one stays on), authorized keys, and the root password (also the serial-console password) |
 | Audit log | Recent security events |
 | About | Version, copyright and license, source link, credits, support link, and every component in the image with its license text (collected at build time from Buildroot `legal-info`, the kernel, Go and the vendored Go modules) |
-| System | Board, kernel version, uptime; status LED on/off (RM1PE: blue while booting, white once skvmd serves, or off); front display (RM4PE: time and date formats, brightness, dimming periods, switching by touch, PIN); firmware update (signed bundle upload); restart; reset all settings |
+| System | Board, kernel version, uptime; status LED on/off (RM1PE: blue while booting, white once skvmd serves, or off); front button, PIN lock and front display (RM4PE; the display's time and date formats, brightness, dimming periods, switching by touch, mixed digits); firmware update (signed bundle upload); restart; reset all settings |
 
 Changes that need re-authentication (password, two-factor) ask for the
 current password (and code) again, so a stolen session cookie is not enough.
@@ -446,13 +489,14 @@ or replaced.
 - **Settings reset:** holding the reset button for 10 seconds (on the
   RM1PE the LED blinks blue and white from two seconds in; letting go
   cancels), or Settings → System with the password and code and then a
-  short press of the reset button (see below), deletes every
+  press of the reset button (see below), deletes every
   setting in `/data` (passwords, two-factor, SSH and host keys, root
-  password, network, time, display mode, LED, audio, front display, TLS
-  certificate) and restarts into first-run setup. The audit log, with an
-  entry for the reset, and virtual-media images are kept. So are the images
-  of an update that isn't finished: it goes on, or is dropped, after the
-  restart, as after a power cut. The RM1PE's
+  password, network, time, display mode, LED, audio, front display, names of
+  the computers, front button, PIN lock, TLS certificate) and restarts into
+  first-run setup. The audit log, with an entry for the reset, and
+  virtual-media images are kept. So are the images of an update that isn't
+  finished: it goes on, or is dropped, after the restart, as after a power
+  cut. The RM1PE's
   LT6911C keeps the last EDID written to its flash until the display mode
   is set again. The
   root helper reads the button's GPIO line (GPIO5 line 28, low while
@@ -478,24 +522,32 @@ or replaced.
   settings reset from the web page give (or can give) root access, so the
   web service, which runs unprivileged, can only ask for them. The root
   helper holds the request for 2 minutes (`skvmd/confirm`) and carries it
-  out only when the reset button is pressed briefly (under 3 seconds; 10
-  seconds is still the settings reset). The helper builds the description
+  out only when the button is used: on the GL-RM1PE a press under 3
+  seconds; on the GL-RM4PE, where a tap changes computers, a hold of 3 to 8
+  seconds, so that a taken-over web service can't have its request confirmed
+  by someone who only wants the next computer. 10 seconds is the settings
+  reset on both. A press counts only for the change that waited when it
+  began. The helper builds the description
   itself from the checked request; the GL-RM4PE's front screen shows it,
   and the LED (RM1PE) is blue while it waits. Requests, confirmations,
   expiry and cancelling are in the audit log. Taking access away (SSH off,
   removing a key, key-only login) needs no press. So code running as the
   web service cannot give itself root. What it still could do: on the
   GL-RM1PE, which has no screen, swap the change the owner is confirming
-  for another while the owner is pressing the button for their own; on the
+  for another just before the owner presses the button for their own; on the
   GL-RM4PE the screen shows what is being confirmed.
-- **Front display PIN (RM4PE):** an optional PIN of 4 to 8 digits for
-  switching by touch. Only the root helper has it, as a bcrypt hash
-  (`skvmd/frontpin`). After five wrong tries in a row it waits, from one minute
-  up to an hour, and a restart doesn't shorten that. A try is
-  saved to disk before it is checked, so cutting the power doesn't give a free
-  one. The PIN doesn't protect the
-  cables, the power or the reset button. Setting or removing it needs the web
-  password, and a code if two-factor login is on.
+- **PIN lock (RM4PE):** an optional PIN of 4 to 8 digits for people at the
+  device (`skvmd/pinlock`). While it is locked, the front button changes
+  nothing, no computer can be chosen on the display, and the keyboard, mouse
+  and monitor plugged into the KVM are off. During a remote session the
+  monitor stays on, because the capture needs that output. It locks at every
+  start. Setting, changing or removing the PIN needs the web password (and a
+  code if two-factor login is on) and then the PIN on the device, so a
+  taken-over web service can't do it. Only the root helper has the PIN, as a
+  bcrypt hash. After three wrong tries in a row each next one waits, from 30
+  seconds up to 15 minutes, and a restart doesn't end that. A try is saved to
+  disk before it is checked, so cutting the power doesn't give a free one. The
+  PIN doesn't protect the cables, the power or the 10-second settings reset.
 - **Web sessions and streams:** a video, audio and keyboard/mouse stream
   belongs to the login session that opened it and ends with it: logout,
   expiry (30 minutes idle, 12 hours at most) or a password change
@@ -545,16 +597,18 @@ A different platform from the RM1PE and RM4PE.
 | Video | GSV1127 front end into Axera's proprietary media stack (`ax_*` out-of-tree modules + `libax_*` userspace). **No V4L2 capture or encode nodes.** |
 | Network | Wi-Fi only (AIC8800, out-of-tree driver); no Ethernet |
 | Recovery | Axera USB download protocol (AXDL); GL publishes a fork of `axdl-rs` (Apache-2.0) |
-| Kernel source | None published by GL that we have found (`gl-inet/kernel-4.19` has no Axera support). Axera's `ax620e_bsp_sdk` opens only the application layer. |
+| Kernel source | None published by GL that we have found (`gl-inet/kernel-4.19` has no Axera support). Others have published kernels for the AX620E family since: `sipeed/maix_ax620e_sdk_kernel` (Axera's 4.19 BSP), `onekvm/linux-6.18-ax620e` with the video drivers in `onekvm/osdrv-ax620e`, and `cocoa-xu/linux-ax620e` (7.3, open drivers). None has the RMQ1's board files; not reviewed or tried yet. |
 
 Implications:
 - The shared userland (policy, hardening, firewall, time, auth, update agent)
   applies as-is, rebuilt for 32-bit ARM with a tighter memory budget.
-- Capture and encode need an **Axera backend** behind the encoder interface,
-  using the vendor `libax_*` libraries and modules copied from the owner's
-  device (not redistributed); the RM1PE and RM4PE need no vendor modules.
-- Kernel: phase 1 for RMQ1 keeps the stock kernel and boot chain (no source).
-  A GPL source request to GL.iNet is the path to a rebuilt, hardened kernel.
+- On the stock kernel, capture and encode need an **Axera backend** behind
+  the encoder interface, using the vendor `libax_*` libraries and modules
+  copied from the owner's device (not redistributed). The published open
+  drivers may make that unnecessary; the RM1PE and RM4PE need no vendor
+  modules.
+- Kernel: to be decided after reviewing the published AX620E kernels: one of
+  them with a board file for the RMQ1, or the stock kernel first.
 - Storage: needs an MTD/UBI flavour of the installer, backup and restore.
 
 ## Install and recovery
@@ -699,8 +753,8 @@ Implications:
      seccomp and Landlock, with a root helper), and the STACKLEAK GCC
      plugin is on.
 2. **Trustworthy installs and updates** (outline below).
-3. RMQ1: userland on the stock kernel with an Axera media backend; kernel
-   rebuild once GL publishes the source.
+3. RMQ1 (being examined): a kernel from the published AX620E sources, or the
+   stock kernel with an Axera media backend (see GL-RMQ1 above).
 4. **RM4PE** (in progress): own GSV1127x and GSV2705 drivers, device tree
    and port switcher (see RM4PE above). Installed from stock with
    `install.sh` and updated there with a signed bundle.

@@ -1,8 +1,10 @@
 'use strict';
-// Viewer settings and tools: port names, the owner's key combinations, the
-// keyboard layout, the video quality, and which computers are kept awake or
-// use the relative mouse, and the addresses for Wake-on-LAN are saved on the device (GET/POST /api/viewer); scrolling, the pointer, touch
-// and the live figures are saved in this browser. Also full screen and
+// Viewer settings and tools: the owner's key combinations, the keyboard
+// layout, the video quality, which computers are kept awake or use the
+// relative mouse, and the addresses for Wake-on-LAN are saved on the device
+// (GET/POST /api/viewer), and so are the computers' names
+// (POST /api/settings/computers); scrolling, the pointer, touch and the live
+// figures are saved in this browser. Also full screen and
 // screenshots. Uses $, api, input, pc and renderStatus from app.js, call from
 // settings.js, TouchControl from touch.js. Names are inserted with
 // textContent, never as HTML.
@@ -17,10 +19,10 @@ async function loadViewer() {
   renderViewer();
 }
 
-// "NAS", or "computer 2" for a port without a name.
-function portName(port) {
-  return viewerCfg?.settings.port_names[port - 1] || `computer ${port}`;
-}
+// "NAS", or "computer 2" for a port without a name; computerTitle is for the
+// start of a sentence and for labels.
+function portName(port) { return computerNames[port - 1] || `computer ${port}`; } // switch.js
+function computerTitle(port) { return computerNames[port - 1] || `Computer ${port}`; }
 
 async function saveViewer(change, msgEl, done) {
   const data = await call('/api/viewer', change, msgEl);
@@ -36,17 +38,11 @@ function renderViewer() {
   window.renderShortcuts?.(s.shortcuts); // keys.js
   window.renderLayouts?.(viewerCfg.layouts, s.layout); // paste.js
   window.renderKeyboard?.(viewerCfg.layouts, s.layout); // osk.js
-  window.renamePorts?.(); // switch.js
 
   fillChoices($('viewer-quality'), viewerCfg.qualities, (q) => `${q.name} (${q.mbps} Mbit/s)`, s.quality);
   fillChoices($('viewer-layout'), viewerCfg.layouts, (l) => l.name, s.layout);
-  s.port_names.forEach((n, i) => { $(`port-name-${i + 1}`).value = n; });
-
-  perComputer('keep-awake', 'keep_awake', 'Saved.');
-  perComputer('relative-mouse', 'relative_mouse', 'Saved. The keyboard and mouse reconnect if this added or removed the second mouse.');
-  portBoxes('local-rest', local.rest);
+  renderNames();
   applyMouse();
-  renderWake();
   renderSaving();
 
   const body = $('shortcut-table').tBodies[0];
@@ -74,6 +70,18 @@ function renderViewer() {
   $('shortcut-add').disabled = s.shortcuts.length >= viewerCfg.max_shortcuts;
 }
 
+// The parts that show the computers' names (also from switch.js).
+function renderNames() {
+  if (!$('port-names-form').contains(document.activeElement)) {
+    for (const n of [1, 2, 3, 4]) $(`port-name-${n}`).value = computerNames[n - 1] || '';
+  }
+  if (!viewerCfg) return;
+  perComputer('keep-awake', 'keep_awake', 'Saved.');
+  perComputer('relative-mouse', 'relative_mouse', 'Saved. The keyboard and mouse reconnect if this added or removed the second mouse.');
+  portBoxes('local-rest', local.rest);
+  renderWake();
+}
+
 // A box for each computer, ticked as in the list.
 function portBoxes(id, list) {
   const boxes = list.map((on, i) => {
@@ -87,7 +95,7 @@ function portBoxes(id, list) {
   $(id).replaceChildren(...boxes.map((c, i) => {
     const l = document.createElement('label');
     l.className = 'check';
-    l.append(c, ` ${viewerCfg.settings.port_names[i] || `Computer ${i + 1}`}`);
+    l.append(c, ` ${computerTitle(i + 1)}`);
     return l;
   }));
   return boxes;
@@ -119,7 +127,7 @@ function renderWake() {
   const s = viewerCfg.settings;
   s.wake_macs.forEach((m, i) => {
     $(`wake-mac-${i + 1}`).value = m;
-    $('wake-macs').querySelector(`label[for="wake-mac-${i + 1}"]`).textContent = s.port_names[i] || `Computer ${i + 1}`;
+    $('wake-macs').querySelector(`label[for="wake-mac-${i + 1}"]`).textContent = computerTitle(i + 1);
   });
   showWake();
 }
@@ -297,9 +305,15 @@ $('viewer-layout').addEventListener('change', async (e) => {
   }
 });
 
-$('port-names-form').addEventListener('submit', (e) => {
+$('port-names-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  saveViewer({ port_names: [1, 2, 3, 4].map((n) => $(`port-name-${n}`).value) }, $('port-names-msg'), 'Saved.');
+  const names = [1, 2, 3, 4].map((n) => $(`port-name-${n}`).value);
+  const res = await call('/api/settings/computers', { names }, $('port-names-msg'));
+  if (!res) return;
+  document.activeElement?.blur(); // so the form shows what was saved
+  setComputerNames(res.names);
+  renderNames();
+  said($('port-names-msg'), 'Saved.');
 });
 
 // ---- settings of this browser ----

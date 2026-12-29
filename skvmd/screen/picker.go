@@ -2,7 +2,10 @@
 
 package screen
 
-import "time"
+import (
+	"image"
+	"time"
+)
 
 // Choosing a computer on the front display. The first touch only opens the
 // picker, a page with a box for each port; a second, separate tap on a box
@@ -20,12 +23,14 @@ type touch struct {
 	down, lost bool
 	x, y       int
 	at         time.Time
+	locks      bool // it was for the PIN lock, not for the picker
+	covered    bool // a message covered the page
 }
 
 type picker struct {
 	open  bool
 	until time.Time
-	show  bool // only shows what was chosen: with a PIN set, a tap needs it again
+	lock  bool // there is a box to lock the device
 
 	down  bool // a finger is on the screen
 	armed bool // and lifting it chooses box
@@ -34,21 +39,21 @@ type picker struct {
 	last  time.Time // last report
 }
 
-// touch handles a report and returns the chosen port, 0 for none. The picker
+// touch handles a report and returns the chosen box, 0 for none. The picker
 // closes when nobody touches it for keep.
 func (p *picker) touch(t touch, keep time.Duration) int {
 	quiet := t.at.Sub(p.last) >= pickerGap
 	p.last = t.at
 	switch {
-	case t.lost:
+	case t.lost || t.locks:
 		p.down, p.armed = false, false
 	case t.down && p.down: // still on the screen, perhaps moved
-		if boxAt(t.x, t.y) != p.box {
+		if boxAt(t.x, t.y, p.lock) != p.box {
 			p.armed = false
 		}
 	case t.down:
-		p.down, p.since, p.box = true, t.at, boxAt(t.x, t.y)
-		p.armed = p.open && quiet && p.box != 0
+		p.down, p.since, p.box = true, t.at, boxAt(t.x, t.y, p.lock)
+		p.armed = p.open && quiet && p.box != 0 && !t.covered
 		p.open, p.until = true, t.at.Add(keep)
 	default:
 		chosen := p.down && p.armed && t.at.Sub(p.since) <= pickerPress
@@ -68,31 +73,46 @@ func (p *picker) expire(now time.Time) {
 }
 
 // close also makes a finger that is on the screen now count for nothing.
-func (p *picker) close() { p.open, p.show, p.armed = false, false, false }
+func (p *picker) close() { p.open, p.armed = false, false }
 
-// result shows the choice for a moment.
-func (p *picker) result(now time.Time, pin bool) {
-	p.open, p.show, p.until = true, pin, now.Add(pickDone)
-}
+// show opens the picker for keep, or shows a choice for a moment.
+func (p *picker) show(now time.Time, keep time.Duration) { p.open, p.until = true, now.Add(keep) }
 
-// Boxes on the page, one per port.
+// Boxes on the page: one per port, and a narrow one that locks the device
+// if there is a PIN lock (boxLock).
 const (
 	boxes   = 4
+	boxLock = boxes + 1
 	boxGap  = 8
-	boxW    = (Width - (boxes+1)*boxGap) / boxes
 	boxTop  = 6
-	boxH    = Height - 2*boxTop
-	boxStep = boxW + boxGap
+	lockW   = 76
 )
 
-// boxAt is the port whose box is at a page position, 0 for none.
-func boxAt(x, y int) int {
-	x -= boxGap
-	if x < 0 || x/boxStep >= boxes || x%boxStep >= boxW || y < 0 || y >= Height {
-		return 0
+// boxRect is where a box is.
+func boxRect(box int, lock bool) image.Rectangle {
+	all := Width - boxGap
+	if lock {
+		all -= lockW + boxGap
 	}
-	return x/boxStep + 1
+	if box == boxLock {
+		return image.Rect(all+boxGap, boxTop, all+boxGap+lockW, Height-boxTop)
+	}
+	step := all / boxes
+	x := boxGap + (box-1)*step
+	return image.Rect(x, boxTop, x+step-boxGap, Height-boxTop)
 }
 
-// FromPanel turns a panel position into a page position (ToPanel's inverse).
-func FromPanel(px, py int) (x, y int) { return py, PanelW - 1 - px }
+// boxAt is the box at a page position, 0 for none. A finger just above or
+// below a box means that box.
+func boxAt(x, y int, lock bool) int {
+	n := boxes
+	if lock {
+		n = boxLock
+	}
+	for b := 1; b <= n; b++ {
+		if r := boxRect(b, lock); x >= r.Min.X && x < r.Max.X && y >= 0 && y < Height {
+			return b
+		}
+	}
+	return 0
+}

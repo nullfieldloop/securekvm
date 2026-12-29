@@ -308,3 +308,50 @@ func TestFailedPasteReleases(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A live key that slips in between Stop and the switch is not still held
+// for the new computer.
+func TestResumeForgetsKeys(t *testing.T) {
+	d, kr, mr := fakeDevice(t)
+	go func() { _, _ = io.Copy(io.Discard, kr) }()
+	go func() { _, _ = io.Copy(io.Discard, mr) }()
+	ty := NewTyper(d)
+	ty.Stop()
+	if err := d.Key(0x04, true); err != nil {
+		t.Fatal(err)
+	}
+	ty.Resume(0)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.keys) != 0 || d.mods != 0 || d.buttons != 0 {
+		t.Fatalf("still held: % x, %x, %x", d.keys, d.mods, d.buttons)
+	}
+}
+
+// Live input is dropped during a switch and just after it.
+func TestLiveDuringSwitch(t *testing.T) {
+	d, kr, mr := fakeDevice(t)
+	go func() { _, _ = io.Copy(io.Discard, kr) }()
+	go func() { _, _ = io.Copy(io.Discard, mr) }()
+	ty := NewTyper(d)
+	held := func() int {
+		if err := ty.Live([]byte{msgKey, 1, 0x04}); err != nil {
+			t.Fatal(err)
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return len(d.keys)
+	}
+	ty.Stop()
+	if held() != 0 {
+		t.Fatal("a key went through during the switch")
+	}
+	ty.Resume(50 * time.Millisecond)
+	if held() != 0 {
+		t.Fatal("a key went through right after the switch")
+	}
+	time.Sleep(60 * time.Millisecond)
+	if held() != 1 {
+		t.Fatal("keys stay blocked")
+	}
+}

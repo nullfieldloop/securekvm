@@ -1,7 +1,7 @@
 # What this fork adds
 
 This is a fork of [SecureKVM](https://github.com/MJWaters1985/securekvm) by
-Mike Waters. This page lists what it adds to version 0.1.2 and where to find
+Mike Waters. This page lists what it adds to version 0.2.0 and where to find
 it. It was tested on one GL-RM4PE. Nothing here was tested on a GL-RM1PE.
 
 The settings named here are in the web page under Settings.
@@ -27,7 +27,8 @@ The settings named here are in the web page under Settings.
   passes on Esc and some browser keys such as Ctrl+W, but not Alt+Tab.
 - **Screenshot.** Saves the picture on the computer you are viewing from. It
   saves nothing while there is no picture.
-- **Names for the computers.** Shown on the switch buttons (Screen & input).
+- **Names for the computers.** Shown on the switch buttons and the KVM's own
+  display. You set them in Screen & input.
 - **Your own shortcuts.** Up to 30 key combinations, listed first in the Keys
   menu (Screen & input).
 - **Keyboard layout.** US or UK English for pasted text (Screen & input). The
@@ -80,15 +81,15 @@ The settings named here are in the web page under Settings.
 
 - **Switch by touch.** The first touch shows the four computers, and a tap on
   one switches to it. It is off by default (System, Front display).
-- **PIN.** 4 to 8 digits, asked for before the computers are shown. After five
-  wrong tries in a row it waits, from one minute up to an hour, also after a
-  restart. The PIN doesn't protect the cables, the power or the reset button.
-- **Changing the PIN.** Needs the web password, and a code if two-factor login
-  is on.
+- **PIN lock.** The original project's lock (System, PIN lock). While the KVM is
+  locked, its button and display can't switch computers, and the keyboard, mouse
+  and monitor plugged into it are off. In this fork the right PIN also opens the
+  list of computers, and the list has a Lock box.
+- **Web password.** Setting, changing or removing the PIN needs the web password
+  (and a code if two-factor login is on), and then the PIN on the display.
 - **Mixed digits.** The number pad can use a new order each time, so marks on
-  the screen don't give the PIN away.
-- **Times.** You can set how long the computers stay on the display, and how
-  soon the PIN is needed again.
+  the screen don't give the PIN away (System, Front display).
+- **Time.** You can set how long the computers stay on the display.
 
 ## Switching
 
@@ -113,5 +114,5 @@ The settings named here are in the web page under Settings.
   fork's.
 - An update from the original project replaces the image, so it removes these
   features.
-- The original project's local console limit still applies: a monitor, keyboard
-  and mouse plugged into the KVM itself are untested.
+- This fork was not tested with a monitor, keyboard and mouse plugged into the
+  KVM itself. The original project tried them with one set of devices.

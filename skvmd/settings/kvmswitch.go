@@ -26,6 +26,8 @@ var (
 	// How long the USB device port stays disconnected while the switch
 	// moves it, so the computers on both ports see an unplug.
 	switchUSBGap = 300 * time.Millisecond
+	// One switch at a time: the web page and the front button can both ask.
+	switchMu sync.Mutex
 )
 
 // SwitchPorts is the number of ports on the switch.
@@ -43,6 +45,9 @@ type SwitchState struct {
 	Present bool         `json:"present"`
 	Port    int          `json:"port,omitempty"`
 	Ports   []SwitchPort `json:"ports,omitempty"`
+	// Names are the owner's names, one per port. Switch leaves them out:
+	// only the root helper can read them (SwitchNames).
+	Names []string `json:"names,omitempty"`
 }
 
 func switchDir() string {
@@ -92,9 +97,6 @@ func parseSwitchPorts(text string) ([]SwitchPort, error) {
 	}
 	return ports, nil
 }
-
-// switchMu: one switch at a time.
-var switchMu sync.Mutex
 
 // SetSwitchPort selects port (1-4) for HDMI and USB and remembers it.
 // First it loads that computer's EDID if it differs from the loaded one

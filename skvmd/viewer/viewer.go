@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-// Package viewer keeps the viewer's shared settings: names for the ports of
-// the switch, the owner's key combinations, the keyboard layout for pasted
-// text, the video quality, which computers are kept awake or get a
-// relative mouse, and the MAC addresses for Wake-on-LAN. They live in one file in skvmd's own state directory, so
-// the root helper is not involved, and a settings reset deletes them.
+// Package viewer keeps the viewer's shared settings: the owner's key
+// combinations, the keyboard layout for pasted text, the video quality,
+// which computers are kept awake or get a relative mouse, and the MAC
+// addresses for Wake-on-LAN. They live in one file in skvmd's own state
+// directory, so the root helper is not involved, and a settings reset
+// deletes them.
 package viewer
 
 import (
@@ -26,7 +27,7 @@ import (
 
 const (
 	Ports        = 4  // ports of the RM4PE's switch
-	MaxName      = 24 // characters in a port or shortcut name
+	MaxName      = 24 // characters in a shortcut name
 	MaxShortcuts = 30
 
 	maxFile = 64 << 10
@@ -40,13 +41,16 @@ type Shortcut struct {
 
 // Config is the saved settings.
 type Config struct {
-	PortNames []string   `json:"port_names"` // one per port, "" for none
-	Shortcuts []Shortcut `json:"shortcuts"`
-	Layout    string     `json:"layout"`
-	Quality   string     `json:"quality"`
-	KeepAwake []bool     `json:"keep_awake"` // one per port
-	Relative  []bool     `json:"relative_mouse"`
-	WakeMACs  []string   `json:"wake_macs"` // one per port, "" for none
+	// PortNames is what versions up to v0.1.2-48 kept here. The names are in
+	// settings.SwitchNames now; these are only read, to move them there.
+	PortNames  []string   `json:"port_names,omitempty"`
+	NamesMoved bool       `json:"names_moved,omitempty"`
+	Shortcuts  []Shortcut `json:"shortcuts"`
+	Layout     string     `json:"layout"`
+	Quality    string     `json:"quality"`
+	KeepAwake  []bool     `json:"keep_awake"` // one per port
+	Relative   []bool     `json:"relative_mouse"`
+	WakeMACs   []string   `json:"wake_macs"` // one per port, "" for none
 }
 
 // Quality is a choice of video bitrate, as a share of the service's own.
@@ -88,7 +92,7 @@ func findQuality(id string) (Quality, bool) {
 
 // Default is the setting before the owner changes anything.
 func Default() Config {
-	return Config{PortNames: make([]string, Ports), Shortcuts: []Shortcut{},
+	return Config{Shortcuts: []Shortcut{},
 		Layout: hid.DefaultLayout, Quality: DefaultQuality, KeepAwake: make([]bool, Ports),
 		Relative: make([]bool, Ports), WakeMACs: make([]string, Ports)}
 }
@@ -108,25 +112,8 @@ func checkName(s string) error {
 	return nil
 }
 
-// CheckPortNames checks a list of one name per port ("" for none). privd
-// checks the names for the front display with it too.
-func CheckPortNames(names []string) error {
-	if len(names) != Ports {
-		return fmt.Errorf("%d port names are needed", Ports)
-	}
-	for _, n := range names {
-		if err := checkName(n); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // Validate checks the setting.
 func (c Config) Validate() error {
-	if err := CheckPortNames(c.PortNames); err != nil {
-		return err
-	}
 	if len(c.KeepAwake) != Ports {
 		return fmt.Errorf("%d keep-awake settings are needed", Ports)
 	}
@@ -178,7 +165,6 @@ func (c Config) Validate() error {
 
 // Change holds the parts to change; nil leaves a part as it is.
 type Change struct {
-	PortNames *[]string   `json:"port_names"`
 	Shortcuts *[]Shortcut `json:"shortcuts"`
 	Layout    *string     `json:"layout"`
 	Quality   *string     `json:"quality"`
@@ -231,7 +217,7 @@ func read(path string) (Config, error) {
 
 // copy shares no memory with c, and has no nil lists (null in JSON).
 func (c Config) copy() Config {
-	c.PortNames = append([]string{}, c.PortNames...)
+	c.PortNames = append([]string(nil), c.PortNames...)
 	c.KeepAwake = append([]bool{}, c.KeepAwake...)
 	c.Relative = append([]bool{}, c.Relative...)
 	c.WakeMACs = append([]string{}, c.WakeMACs...)
@@ -247,7 +233,33 @@ func (c Config) copy() Config {
 func (s *Store) Get() Config {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cfg.copy()
+	c := s.cfg.copy()
+	c.PortNames, c.NamesMoved = nil, false
+	return c
+}
+
+// OldNames returns the names an older version kept here, nil if there are
+// none or they were moved. The file keeps them, for a return to that version.
+func (s *Store) OldNames() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.NamesMoved || !slices.ContainsFunc(s.cfg.PortNames, func(n string) bool { return n != "" }) {
+		return nil
+	}
+	return append([]string(nil), s.cfg.PortNames...)
+}
+
+// NamesMoved makes OldNames return nothing from now on.
+func (s *Store) NamesMoved() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.cfg.copy()
+	c.NamesMoved = true
+	if err := write(s.path, c); err != nil {
+		return &SaveError{err}
+	}
+	s.cfg = c
+	return nil
 }
 
 // KeepAwake reports whether the computer on port is kept awake.
@@ -295,12 +307,6 @@ func (s *Store) Update(ch Change) (changed []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.cfg.copy()
-	if ch.PortNames != nil {
-		c.PortNames = nil
-		for _, n := range *ch.PortNames {
-			c.PortNames = append(c.PortNames, strings.TrimSpace(n))
-		}
-	}
 	if ch.Shortcuts != nil {
 		c.Shortcuts = nil
 		for _, k := range *ch.Shortcuts {
@@ -332,9 +338,6 @@ func (s *Store) Update(ch Change) (changed []string, err error) {
 		return nil, err
 	}
 	c = c.copy()
-	if !same(c.PortNames, s.cfg.PortNames) {
-		changed = append(changed, "port names")
-	}
 	if !same(c.Shortcuts, s.cfg.Shortcuts) {
 		changed = append(changed, "shortcuts")
 	}

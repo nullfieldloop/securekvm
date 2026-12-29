@@ -8,20 +8,26 @@ let switchBusy = false;
 
 function portTitle(p, selected) {
   const what = [p.hdmi ? 'video connected' : 'no video', p.usb ? 'USB connected' : 'no USB'].join(', ');
-  const name = viewerCfg?.settings.port_names[p.port - 1]; // viewer.js
+  const name = computerNames[p.port - 1];
   return `Computer ${p.port}${name ? ` (${name})` : ''}: ${what}${selected ? ', selected' : ''}`;
 }
 
 let lastSwitch = null;
+let computerNames = []; // the owner's names, '' for none
 
-// Called by viewer.js when the names were loaded or changed.
-function renamePorts() { renderSwitch(lastSwitch); }
+// The names come with the switch's state, and from the settings.
+function setComputerNames(names) {
+  if (JSON.stringify(names || []) === JSON.stringify(computerNames)) return;
+  computerNames = names || [];
+  window.renderNames?.(); // viewer.js
+}
 
 function renderSwitch(sw) {
   // Switched on the front display or in another browser: say so here too,
   // unless the new computer's picture is already there.
   const moved = lastSwitch?.present && sw?.present && lastSwitch.port !== sw.port;
   lastSwitch = sw;
+  if (sw?.present) setComputerNames(sw.names);
   if (moved && !switchBusy && !switching && !$('viewer').hidden && !lastVideo.startsWith('streaming')) beginSwitch(sw.port);
   window.applyMouse?.(); // viewer.js
   window.showWake?.();
@@ -41,7 +47,7 @@ function renderSwitch(sw) {
     const b = box.querySelector(`button[data-port="${p.port}"]`);
     if (!b) continue;
     const selected = p.port === sw.port;
-    b.textContent = viewerCfg?.settings.port_names[p.port - 1] || p.port;
+    b.textContent = computerNames[p.port - 1] || p.port;
     b.setAttribute('aria-pressed', selected ? 'true' : 'false');
     b.classList.toggle('empty', !p.hdmi && !p.usb);
     b.title = portTitle(p, selected);

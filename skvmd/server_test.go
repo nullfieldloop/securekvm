@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"skvmd/enroll"
 	"skvmd/priv"
 	"skvmd/redirect"
+	"skvmd/settings"
 	"skvmd/stream"
 	"skvmd/viewer"
 	"skvmd/vmedia"
@@ -90,7 +92,7 @@ func newTestKVM(t *testing.T, handlers map[string]priv.Handler) *testKVM {
 		priv: &privAPI{c: &priv.Client{Path: sock}, log: logger}, redirect: redirect.New(dir, "", logger),
 		enroll: enroll.New(), media: vmedia.Open(filepath.Join(dir, "none"), noGadget{}),
 		inputMode: func() string { return "" }, legal: legal, viewer: viewer.Open(dir, logger),
-		setRelative: func(bool) error { return nil }, hold: &inputHold{},
+		setRelative: func(bool) error { return nil },
 	}
 	k.h = newServer("", k.s).Handler
 	return k
@@ -266,5 +268,70 @@ func TestWithoutPrivd(t *testing.T) {
 	}
 	if w := k.do("POST", "/api/settings/restart", "", c); w.Code != http.StatusConflict {
 		t.Errorf("restart: %d", w.Code)
+	}
+}
+
+// The lock's PIN needs the web password too, and only privd gets it.
+func TestLockNeedsThePassword(t *testing.T) {
+	k := newTestKVM(t, map[string]priv.Handler{"confirm.request": func(a json.RawMessage) (any, error) {
+		return map[string]any{"id": "1", "pin": true}, nil
+	}})
+	c := k.login(t)
+	for _, tc := range []struct {
+		path, pin, password string
+		want                int
+	}{
+		{"pin", "2580", "", http.StatusForbidden},
+		{"pin", "2580", "not the password", http.StatusForbidden},
+		{"pin", "1234", testPassword, http.StatusBadRequest},
+		{"off", "", "", http.StatusForbidden},
+		{"off", "", "not the password", http.StatusForbidden},
+	} {
+		w := k.do("POST", "/api/settings/lock/"+tc.path, `{"pin":"`+tc.pin+`","webPassword":"`+tc.password+`"}`, c)
+		if w.Code != tc.want || len(k.calls) != 0 {
+			t.Errorf("%+v: %d %s, privd %v", tc, w.Code, w.Body, k.calls)
+		}
+	}
+	for _, path := range []string{"pin", "off"} {
+		if w := k.do("POST", "/api/settings/lock/"+path, `{"pin":"2580","webPassword":"`+testPassword+`"}`, c); w.Code != http.StatusAccepted {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if len(k.calls) != 2 {
+		t.Errorf("privd %v", k.calls)
+	}
+}
+
+// The names from an older version move to privd once; one that isn't
+// allowed there any more is left out.
+func TestMoveNames(t *testing.T) {
+	saved := []string{"", "", "", ""}
+	k := newTestKVM(t, map[string]priv.Handler{
+		"switch.names.get": func(json.RawMessage) (any, error) { return saved, nil },
+		"switch.names.set": func(a json.RawMessage) (any, error) {
+			var n []string
+			if err := json.Unmarshal(a, &n); err != nil {
+				return nil, err
+			}
+			n, err := settings.CheckSwitchNames(n)
+			if err == nil {
+				saved = n
+			}
+			return nil, err
+		},
+	})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "viewer.json"), []byte(`{"port_names":["NAS","nas","","Work"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k.s.viewer = viewer.Open(dir, k.s.log)
+	k.s.moveNames()
+	if !slices.Equal(saved, []string{"NAS", "", "", "Work"}) {
+		t.Fatalf("names %q", saved)
+	}
+	saved = []string{"", "", "", ""} // the owner removes them
+	k.s.moveNames()
+	if saved[0] != "" {
+		t.Errorf("they came back: %q", saved)
 	}
 }

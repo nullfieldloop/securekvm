@@ -32,8 +32,8 @@ func TestUpdateIsKept(t *testing.T) {
 	if !reflect.DeepEqual(s.Get(), Default()) {
 		t.Fatalf("not the defaults: %+v", s.Get())
 	}
-	got, err := s.Update(change(t, `{"port_names":[" NAS ","","Büro <b>",""],"layout":"uk"}`))
-	if err != nil || !reflect.DeepEqual(got, []string{"port names", "layout"}) {
+	got, err := s.Update(change(t, `{"layout":"uk"}`))
+	if err != nil || !reflect.DeepEqual(got, []string{"layout"}) {
 		t.Fatalf("changed %q, err %v", got, err)
 	}
 	if _, err := s.Update(change(t, `{"shortcuts":[{"name":"Task view","keys":[227,43]}],"quality":"low","keep_awake":[false,true,false,false]}`)); err != nil {
@@ -42,7 +42,7 @@ func TestUpdateIsKept(t *testing.T) {
 	if s.KeepAwake(1) || !s.KeepAwake(2) || s.KeepAwake(0) || s.KeepAwake(5) {
 		t.Fatal("KeepAwake")
 	}
-	want := Config{PortNames: []string{"NAS", "", "Büro <b>", ""}, Layout: "uk", Quality: "low",
+	want := Config{Layout: "uk", Quality: "low",
 		Shortcuts: []Shortcut{{"Task view", []int{0xe3, 0x2b}}},
 		KeepAwake: []bool{false, true, false, false}, Relative: make([]bool, Ports), WakeMACs: make([]string, Ports)}
 	if !reflect.DeepEqual(s.Get(), want) {
@@ -69,13 +69,10 @@ func TestUpdateRejects(t *testing.T) {
 	s := Open(t.TempDir(), quiet)
 	many := `{"shortcuts":[` + strings.TrimSuffix(strings.Repeat(`{"name":"x","keys":[4]},`, MaxShortcuts+1), ",") + `]}`
 	for _, c := range []string{
-		`{"port_names":["a","b","c"]}`,
-		`{"port_names":["a","b","c","d","e"]}`,
-		`{"port_names":["` + strings.Repeat("ä", MaxName+1) + `","","",""]}`,
-		`{"port_names":["a\nb","","",""]}`,
-		`{"port_names":["a\u202eb","","",""]}`,
 		`{"shortcuts":[{"name":" ","keys":[4]}]}`,
 		`{"shortcuts":[{"name":"x","keys":[]}]}`,
+		`{"shortcuts":[{"name":"` + strings.Repeat("ä", MaxName+1) + `","keys":[4]}]}`,
+		`{"shortcuts":[{"name":"a\u202eb","keys":[4]}]}`,
 		`{"shortcuts":[{"name":"x","keys":[260]}]}`,
 		`{"shortcuts":[{"name":"x","keys":[-1]}]}`,
 		`{"shortcuts":[{"name":"x","keys":[102]}]}`,
@@ -94,13 +91,13 @@ func TestUpdateRejects(t *testing.T) {
 	if !reflect.DeepEqual(s.Get(), Default()) {
 		t.Fatalf("a refused change was kept: %+v", s.Get())
 	}
-	if _, err := s.Update(change(t, `{"port_names":["`+strings.Repeat("ä", MaxName)+`","","",""]}`)); err != nil {
+	if _, err := s.Update(change(t, `{"shortcuts":[{"name":"`+strings.Repeat("ä", MaxName)+`","keys":[4]}]}`)); err != nil {
 		t.Fatalf("longest name: %v", err)
 	}
 }
 
 func TestDamagedFile(t *testing.T) {
-	for _, body := range []string{"", "{", `{"layout":"xx"}`, `{"port_names":["a"]}`, `[]`,
+	for _, body := range []string{"", "{", `{"layout":"xx"}`, `[]`,
 		`{"shortcuts":[{"name":"x","keys":[999]}]}`, strings.Repeat(" ", maxFile+1)} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "viewer.json"), []byte(body), 0o600); err != nil {
@@ -164,9 +161,27 @@ func TestOlderFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Default()
-	want.PortNames[0], want.Layout, want.Quality = "NAS", "uk", "best"
-	if got := Open(dir, quiet).Get(); !reflect.DeepEqual(got, want) {
+	want.Layout, want.Quality = "uk", "best"
+	s := Open(dir, quiet)
+	if got := s.Get(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
+	}
+	// Its names are handed over once, and stay in the file.
+	names := []string{"NAS", "", "", ""}
+	if got := s.OldNames(); !reflect.DeepEqual(got, names) {
+		t.Fatalf("names %q", got)
+	}
+	if err := s.NamesMoved(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(change(t, `{"layout":"us"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := Open(dir, quiet).OldNames(); got != nil {
+		t.Errorf("handed over again: %q", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "viewer.json")); !bytes.Contains(b, []byte(`"NAS"`)) {
+		t.Errorf("gone from the file: %s", b)
 	}
 }
 

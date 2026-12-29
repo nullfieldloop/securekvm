@@ -410,14 +410,30 @@ func (t *Typer) Stop() {
 	t.dev.ReleaseAll()
 }
 
-// Resume ends a Stop: pastes and combinations may start again after d.
+// Resume ends a Stop: pastes and combinations may start again after d. It
+// releases everything once more, so a key that arrived during the switch is
+// not still held on the new computer.
 func (t *Typer) Resume(d time.Duration) {
+	t.dev.ReleaseAll()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.stops--
 	if q := time.Now().Add(d); q.After(t.quiet) {
 		t.quiet = q
 	}
+}
+
+// Live applies one message of a viewer's own keyboard or mouse. While the
+// keyboard goes to another computer, and until the time given to Resume,
+// it is dropped: it was meant for the computer the viewer still saw.
+func (t *Typer) Live(m []byte) error {
+	t.mu.Lock()
+	hold := t.stops > 0 || time.Now().Before(t.quiet)
+	t.mu.Unlock()
+	if hold {
+		return nil
+	}
+	return Dispatch(t.dev, m)
 }
 
 // Status returns the current or last paste's progress.

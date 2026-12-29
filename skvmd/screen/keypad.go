@@ -4,44 +4,39 @@ package screen
 
 import (
 	"crypto/rand"
+	"image"
+	"image/color"
+	"image/draw"
 	"math/big"
-	"time"
 
-	"skvmd/frontpin"
+	"golang.org/x/image/font"
+	"golang.org/x/image/math/fixed"
 )
 
-// The number pad: with a PIN set, the first touch shows it instead of the
-// picker, and the right PIN opens the picker. When the picker closes, the
-// PIN is needed again.
+// Key is a place to touch on a page, in landscape coordinates.
+type Key struct {
+	Label string
+	Rect  image.Rectangle
+}
+
+var (
+	keyBg     = color.RGBA{38, 42, 52, 255}
+	keyActive = color.RGBA{92, 108, 200, 255}
+)
+
 const (
-	keypadTime = 15 * time.Second // closes this long after the last touch
-	// A finger that seems to leave and come back sooner is still the same
-	// press, so one press never gives two digits.
-	keypadGap = 60 * time.Millisecond
+	keypadTop = 40 // the line of text above the keys
+	keyW      = 80
+	keyH      = (Height - keypadTop) / 2
 )
 
-// Keys, by position: two rows on the right of the page.
-const (
-	keyDelete = 'D'
-	keyEnter  = 'E'
+// InOrder is the usual order of the digits, read along the rows.
+const InOrder = "1234567890"
 
-	keyCols = 6
-	keyRows = 2
-	keyX    = 162
-	keyY    = 4
-	keyStep = 80
-	keyRow  = 84
-	keyW    = keyStep - 6
-	keyH    = keyRow - 6
-)
-
-// inOrder is the usual order of the digits, read along the rows.
-const inOrder = "1234567890"
-
-// scrambled is a random order. Someone who sees where a finger goes, or the
+// Scrambled is a random order. Someone who sees where a finger goes, or the
 // marks it leaves, doesn't learn the PIN from that.
-func scrambled() string {
-	d := []byte(inOrder)
+func Scrambled() string {
+	d := []byte(InOrder)
 	for i := len(d) - 1; i > 0; i-- {
 		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
 		if err != nil {
@@ -53,104 +48,81 @@ func scrambled() string {
 	return string(d)
 }
 
-// keyIn is the key in a row and column for an order of the digits, 0 for
-// none.
-func keyIn(order string, row, col int) byte {
-	i := row*(keyCols-1) + col
-	switch {
-	case col == keyCols-1 && row == 0:
-		return keyDelete
-	case col == keyCols-1:
-		return keyEnter
-	case i < len(order):
-		return order[i]
+// KeypadKeys lays out the ten digits in the given order, five above five,
+// then Del above OK, then a big key for something else.
+func KeypadKeys(order, extra string) []Key {
+	var keys []Key
+	put := func(label string, col, row, cols int) {
+		x, y := col*keyW, keypadTop+row*keyH
+		keys = append(keys, Key{label, image.Rect(x, y, x+cols*keyW, y+keyH)})
 	}
-	return 0
-}
-
-// keyAt is the key at a page position, 0 for none.
-func keyAt(order string, x, y int) byte {
-	x, y = x-keyX, y-keyY
-	if x < 0 || y < 0 || x/keyStep >= keyCols || y/keyRow >= keyRows || x%keyStep >= keyW || y%keyRow >= keyH {
-		return 0
+	for i, d := range order {
+		put(string(d), i%5, i/5, 1)
 	}
-	return keyIn(order, y/keyRow, x/keyStep)
+	put("Del", 5, 0, 1)
+	put("OK", 5, 1, 1)
+	return append(keys, Key{extra, image.Rect(6*keyW, keypadTop, Width, Height)})
 }
 
-type keypad struct {
-	open   bool
-	until  time.Time
-	digits string
-	wrong  bool   // the last PIN was wrong
-	order  string // of the digits; "" until mix
-
-	down, armed bool
-	key         byte
-	last        time.Time
+// RowKeys lays out big keys side by side.
+func RowKeys(labels ...string) []Key {
+	keys := make([]Key, len(labels))
+	w := Width / len(labels)
+	for i, l := range labels {
+		keys[i] = Key{l, image.Rect(i*w, keypadTop, (i+1)*w, Height)}
+	}
+	return keys
 }
 
-// touch handles a report. enter: the PIN in digits is complete.
-func (k *keypad) touch(t touch) (enter bool) {
-	quiet := t.at.Sub(k.last) >= keypadGap
-	k.last = t.at
-	switch {
-	case t.lost:
-		k.down, k.armed = false, false
-	case t.down && k.down:
-		if keyAt(k.order, t.x, t.y) != k.key {
-			k.armed = false
-		}
-	case t.down:
-		k.down, k.key = true, keyAt(k.order, t.x, t.y)
-		k.armed = k.open && quiet && k.key != 0
-		k.open, k.until = true, t.at.Add(keypadTime)
-	default:
-		press := k.down && k.armed
-		k.down, k.armed = false, false
-		if !press {
-			return false
-		}
-		switch k.key {
-		case keyEnter:
-			return len(k.digits) >= frontpin.MinDigits
-		case keyDelete:
-			if n := len(k.digits); n > 0 {
-				k.digits = k.digits[:n-1]
-			}
-		default:
-			if len(k.digits) < frontpin.MaxDigits {
-				k.digits += string(k.key)
-				k.wrong = false
-			}
+// touchLow: fingers land this much below the middle of what they aim at
+// (measured on the device), up to the screen's lower edge.
+const touchLow = 10
+
+// KeyAt is the label of the key a touch at p means, "" for none.
+func KeyAt(keys []Key, p image.Point) string {
+	p.Y -= touchLow
+	for _, k := range keys {
+		if p.In(k.Rect) {
+			return k.Label
 		}
 	}
-	return false
+	return ""
 }
 
-func (k *keypad) expire(now time.Time) {
-	if k.open && !now.Before(k.until) {
-		k.close()
+// FromPanel turns a place on the panel into one on the landscape page
+// (ToPanel the other way round).
+func FromPanel(p image.Point) image.Point { return image.Pt(p.Y, PanelW-1-p.X) }
+
+// Keypad draws the keys, with active highlighted, under a line of text.
+func Keypad(text string, keys []Key, active string) *image.RGBA {
+	drawMu.Lock()
+	defer drawMu.Unlock()
+	img := image.NewRGBA(image.Rect(0, 0, Width, Height))
+	draw.Draw(img, img.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
+	centred(img, line{text, 28, false, fg}, image.Rect(0, 0, Width, keypadTop))
+	for _, k := range keys {
+		c := keyBg
+		if k.Label == active {
+			c = keyActive
+		}
+		draw.Draw(img, k.Rect.Inset(3), image.NewUniform(c), image.Point{}, draw.Src)
+		size := 40.0
+		if len(k.Label) > 1 {
+			size = 28
+		}
+		centred(img, line{k.Label, size, true, fg}, k.Rect)
 	}
+	return img
 }
 
-func (k *keypad) close() { k.open, k.armed, k.wrong, k.digits, k.order = false, false, false, "", "" }
-
-// mix chooses the order of the digits, once for each time the pad opens and
-// for each PIN tried. Until then no digit can be pressed.
-func (k *keypad) mix(scramble bool) {
-	switch {
-	case k.order != "":
-	case scramble:
-		k.order = scrambled()
-	default:
-		k.order = inOrder
+// centred draws one line in the middle of r. The caller holds drawMu.
+func centred(img *image.RGBA, l line, r image.Rectangle) {
+	if l.Text == "" {
+		return
 	}
-}
-
-// pressed is the key to show as pressed, 0 for none.
-func (k *keypad) pressed() byte {
-	if k.armed {
-		return k.key
-	}
-	return 0
+	f, w := l.fit()
+	m := f.Metrics()
+	d := font.Drawer{Dst: img, Src: image.NewUniform(l.Color), Face: f,
+		Dot: fixed.P(r.Min.X+(r.Dx()-w)/2, r.Min.Y+(r.Dy()+m.Ascent.Ceil()-m.Descent.Ceil())/2)}
+	d.DrawString(l.Text)
 }

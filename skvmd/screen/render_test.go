@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -57,8 +58,9 @@ func TestPickerPage(t *testing.T) {
 		"names": {{Name: "NAS", HDMI: true}, {Name: "Work laptop", Selected: true, HDMI: true, USB: true},
 			{Name: "WWWWWWWWWWWWWWWWWWWWWWWW", HDMI: true, USB: true}, {Name: "Büro-PC unter dem Tisch"}},
 	}
+	pages["lock"] = pages["names"]
 	for name, ports := range pages {
-		img := Picker(ports)
+		img := Picker(ports, name == "lock")
 		if dir := os.Getenv("SKVM_SCREEN_DUMP"); dir != "" {
 			f, _ := os.Create(filepath.Join(dir, name+".png"))
 			png.Encode(f, img)
@@ -68,14 +70,14 @@ func TestPickerPage(t *testing.T) {
 		for x := 0; x < Width; x++ {
 			for y := 0; y < Height; y++ {
 				o := img.PixOffset(x, y)
-				if boxAt(x, y) == 0 && (img.Pix[o] != 0 || img.Pix[o+1] != 0 || img.Pix[o+2] != 0) {
+				if boxAt(x, y, name == "lock") == 0 && (img.Pix[o] != 0 || img.Pix[o+1] != 0 || img.Pix[o+2] != 0) {
 					t.Fatalf("%s: something at %d,%d between the boxes", name, x, y)
 				}
 			}
 		}
 	}
-	Picker(nil)
-	Picker(make([]Port, 9))
+	Picker(nil, true)
+	Picker(make([]Port, 9), false)
 }
 
 func TestToPanelAndBMP(t *testing.T) {
@@ -97,5 +99,20 @@ func TestToPanelAndBMP(t *testing.T) {
 	o := 54 + (PanelW-1)*3
 	if b[o+2] != 255 || b[o] != 0 {
 		t.Fatal("bmp pixel order")
+	}
+}
+
+func TestCanShow(t *testing.T) {
+	if r, ok := CanShow("Media server Büro №2 Ω"); !ok {
+		t.Errorf("can't show %q", r)
+	}
+	for _, s := range []string{"a😀", "主机"} {
+		if _, ok := CanShow(s); ok {
+			t.Errorf("claims to show %q", s)
+		}
+	}
+	// The longest name still fits the page.
+	if _, w := (line{strings.Repeat("W", 24), 56, true, fg}).fit(); w > Width-2*marginX {
+		t.Errorf("24 wide letters take %d pixels", w)
 	}
 }

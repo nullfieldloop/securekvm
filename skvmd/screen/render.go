@@ -6,19 +6,18 @@
 package screen
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gomedium"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -42,6 +41,10 @@ var (
 	medium, regular *opentype.Font
 	faceMu          sync.Mutex
 	faces           = map[faceKey]font.Face{}
+
+	// drawMu: a font.Face can't be used by two goroutines at once, and the
+	// display's own loop and the PIN lock both draw pages.
+	drawMu sync.Mutex
 )
 
 type faceKey struct {
@@ -72,6 +75,19 @@ func face(bold bool, size float64) font.Face {
 	return f
 }
 
+// CanShow reports whether the display's font has every character of s, and
+// the first one it lacks.
+func CanShow(s string) (rune, bool) {
+	face(true, 56) // loads the fonts
+	var buf sfnt.Buffer
+	for _, r := range s {
+		if i, err := medium.GlyphIndex(&buf, r); err != nil || i == 0 {
+			return r, false
+		}
+	}
+	return 0, true
+}
+
 // line is one line of text: the largest size up to Size that fits the width.
 type line struct {
 	Text  string
@@ -90,10 +106,18 @@ func (l line) fit() (font.Face, int) {
 	}
 }
 
-// page draws lines centred, as a block, on a black landscape page.
-func page(lines ...line) *image.RGBA {
+// blank is an empty landscape page.
+func blank() *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, Width, Height))
 	draw.Draw(img, img.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
+	return img
+}
+
+// page draws lines centred, as a block, on a black landscape page.
+func page(lines ...line) *image.RGBA {
+	drawMu.Lock()
+	defer drawMu.Unlock()
+	img := blank()
 	type placed struct {
 		f      font.Face
 		w      int
@@ -141,10 +165,20 @@ func Clock(clock, date string) *image.RGBA {
 	return page(line{clock, size, true, fg}, line{date, 30, false, subtle})
 }
 
-// Confirm asks for a press of the reset button to confirm a change, and
+// Message is a short message with a smaller line below it.
+func Message(title, sub string) *image.RGBA {
+	return page(line{title, 56, true, fg}, line{sub, 28, false, subtle})
+}
+
+// Confirm asks the owner to hold the front button to confirm a change, and
 // says which change (privd's confirmer).
 func Confirm(summary string) *image.RGBA {
-	return page(line{"Press reset to confirm:", 40, true, fg}, line{summary, 28, false, fg})
+	return page(line{"Hold the button 3 s to confirm:", 40, true, fg}, line{summary, 28, false, fg})
+}
+
+// ConfirmLocked is Confirm while the device is locked (skvmd/pinlock).
+func ConfirmLocked(summary string) *image.RGBA {
+	return page(line{"Touch to unlock, then confirm:", 40, true, fg}, line{summary, 28, false, fg})
 }
 
 // Moving says that the switch is changing over to a computer.
@@ -174,11 +208,14 @@ func (p Port) status() string {
 }
 
 // Picker is the page to choose a computer: a box for each port with its
-// number, name and state. The one in use is white.
-func Picker(ports []Port) *image.RGBA {
-	img := page()
+// number, name and state. The one in use is white. With lock there is also a
+// narrow box to lock the device.
+func Picker(ports []Port, lock bool) *image.RGBA {
+	drawMu.Lock()
+	defer drawMu.Unlock()
+	img := blank()
 	for i, p := range ports[:min(len(ports), boxes)] {
-		r := image.Rect(0, 0, boxW, boxH).Add(image.Pt(boxGap+i*boxStep, boxTop))
+		r := boxRect(i+1, lock)
 		fill, text, note := color.RGBA{44, 48, 58, 255}, fg, subtle
 		if p.Selected {
 			fill, text, note = fg, bg, color.RGBA{60, 66, 78, 255}
@@ -188,18 +225,24 @@ func Picker(ports []Port) *image.RGBA {
 		draw.Draw(img, r, image.NewUniform(fill), image.Point{}, draw.Src)
 		number, status := face(true, 64), face(false, 18)
 		if p.Name == "" {
-			centred(img, r, r.Min.Y+88, number, text, strconv.Itoa(i+1))
+			centredAt(img, r, r.Min.Y+88, number, text, strconv.Itoa(i+1))
 		} else {
-			centred(img, r, r.Min.Y+62, number, text, strconv.Itoa(i+1))
-			f, name := fitName(p.Name, boxW-12)
-			centred(img, r, r.Min.Y+100, f, text, name)
+			centredAt(img, r, r.Min.Y+62, number, text, strconv.Itoa(i+1))
+			f, name := fitName(p.Name, r.Dx()-12)
+			centredAt(img, r, r.Min.Y+100, f, text, name)
 		}
-		centred(img, r, r.Max.Y-16, status, note, p.status())
+		centredAt(img, r, r.Max.Y-16, status, note, p.status())
+	}
+	if lock {
+		r := boxRect(boxLock, lock)
+		draw.Draw(img, r, image.NewUniform(keyActive), image.Point{}, draw.Src)
+		centred(img, line{"Lock", 24, true, fg}, r)
 	}
 	return img
 }
 
-func centred(img *image.RGBA, r image.Rectangle, baseline int, f font.Face, c color.RGBA, s string) {
+// centredAt draws s in the middle of r, on a baseline.
+func centredAt(img *image.RGBA, r image.Rectangle, baseline int, f font.Face, c color.RGBA, s string) {
 	w := font.MeasureString(f, s).Ceil()
 	d := font.Drawer{Dst: img, Src: image.NewUniform(c), Face: f, Dot: fixed.P(r.Min.X+(r.Dx()-w)/2, baseline)}
 	d.DrawString(s)
@@ -219,54 +262,6 @@ func fitName(name string, w int) (font.Face, string) {
 		r = r[:len(r)-1]
 	}
 	return f, strings.TrimSpace(string(r)) + "…"
-}
-
-// Keypad is the page to enter the PIN: dots for the digits so far on the
-// left, the keys on the right, with the
-// digits in the given order. pressed is the key under a finger, 0 for none.
-func Keypad(order string, digits int, wrong bool, pressed byte) *image.RGBA {
-	img := page()
-	left := image.Rect(0, 0, keyX, Height)
-	if wrong {
-		centred(img, left, 66, face(true, 24), color.RGBA{255, 130, 120, 255}, "Wrong PIN")
-	} else {
-		centred(img, left, 66, face(true, 24), fg, "Enter PIN")
-	}
-	const dot, step = 10, 17
-	x := left.Min.X + (left.Dx()-(digits*step-(step-dot)))/2
-	for i := range digits {
-		r := image.Rect(0, 0, dot, dot).Add(image.Pt(x+i*step, 96))
-		draw.Draw(img, r, image.NewUniform(fg), image.Point{}, draw.Src)
-	}
-	for row := range keyRows {
-		for col := range keyCols {
-			k := keyIn(order, row, col)
-			r := image.Rect(0, 0, keyW, keyH).Add(image.Pt(keyX+col*keyStep, keyY+row*keyRow))
-			fill, text := color.RGBA{44, 48, 58, 255}, fg
-			if k == pressed {
-				fill, text = fg, bg
-			}
-			draw.Draw(img, r, image.NewUniform(fill), image.Point{}, draw.Src)
-			switch k {
-			case keyDelete:
-				centred(img, r, r.Min.Y+47, face(true, 24), text, "Del")
-			case keyEnter:
-				centred(img, r, r.Min.Y+47, face(true, 24), text, "OK")
-			default:
-				centred(img, r, r.Min.Y+53, face(true, 42), text, string(rune(k)))
-			}
-		}
-	}
-	return img
-}
-
-// Locked says how long no PIN is accepted.
-func Locked(wait time.Duration) *image.RGBA {
-	left := fmt.Sprintf("%d seconds", int((wait+time.Second-1)/time.Second))
-	if wait > 2*time.Minute {
-		left = fmt.Sprintf("%d minutes", int((wait+time.Minute-1)/time.Minute))
-	}
-	return page(line{"Too many wrong PINs", 44, true, fg}, line{"Try again in " + left, 28, false, subtle})
 }
 
 // ToPanel turns a landscape page a quarter clockwise into the panel's

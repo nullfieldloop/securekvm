@@ -5,6 +5,7 @@ package screen
 import (
 	"encoding/binary"
 	"errors"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -82,7 +83,8 @@ func readTouches(r io.Reader, now func() time.Time, report func(touch)) error {
 				lost = true
 			case typ == evSyn && code == synReport:
 				t := touch{down: down, at: now()}
-				t.x, t.y = FromPanel(px, py)
+				p := FromPanel(image.Pt(px, py))
+				t.x, t.y = p.X, p.Y
 				if lost {
 					t.lost, t.down, lost, down = true, false, false, false
 				}

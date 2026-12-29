@@ -30,13 +30,19 @@ async function call(path, body, msgEl) {
   return data;
 }
 
-// A root-level change waits on the device for a press of the reset button
+// A root-level change waits on the device for a press of its button
 // (privd's confirmer). Show what it is and follow it until it is done,
 // fails, expires or is cancelled. Resolves to the change's result (or {}),
 // or null if it did not happen.
 function waitConfirm(st, msgEl) {
   const dlg = $('confirm-dlg');
   $('confirm-dlg-summary').textContent = st.summary;
+  const hold = !!current?.button?.present; // the RM4PE's front button
+  $('confirm-dlg-press').hidden = hold || !!st.pin;
+  $('confirm-dlg-hold').hidden = !hold || !!st.pin;
+  $('confirm-dlg-pin').hidden = !st.pin;
+  $('confirm-dlg-why').hidden = !!st.pin;
+  $('confirm-dlg-locked').hidden = !current?.lock?.on;
   const left = (s) => { $('confirm-dlg-time').textContent = s.seconds > 0 ? `Waiting ${s.seconds} s…` : ''; };
   left(st);
   dlg.showModal();
@@ -126,6 +132,8 @@ async function loadSettings() {
   if (!r.ok) return;
   current = await r.json();
   deviceTZ = current.time.timezone || 'UTC';
+  setComputerNames(current.names); // switch.js
+  $('port-names-form').hidden = !current.names?.length; // no port switch
   renderNetwork(current.network);
   renderTime(current.time);
   renderSecurity(current.security);
@@ -134,6 +142,9 @@ async function loadSettings() {
   renderVideo(current.video);
   $('led-row').hidden = !current.led.present;
   $('led-enabled').checked = current.led.enabled;
+  $('button-row').hidden = !current.button.present;
+  $('button-switch').checked = current.button.switch;
+  renderLock();
   renderScreen(current.screen);
 }
 
@@ -194,6 +205,79 @@ $('led-enabled').addEventListener('change', async (e) => {
   }
 });
 
+$('button-switch').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  if (await call('/api/settings/button', { switch: on }, $('button-msg'))) {
+    said($('button-msg'), on ? 'On.' : 'Off.');
+  } else {
+    e.target.checked = !on;
+  }
+});
+
+// ---- PIN lock (RM4PE) ----
+
+const LOCK_MINUTES = [0, 1, 2, 5, 10, 15, 30, 60];
+
+function renderLock() {
+  const { present, on, locked, timeout } = current.lock;
+  $('lock-form').hidden = !present;
+  if (!present) return;
+  $('lock-state').textContent = !on ? 'The lock is off.' : locked ? 'The lock is on. The KVM is locked.' : 'The lock is on. The KVM is unlocked.';
+  $('lock-pin-label').textContent = `${on ? 'New PIN' : 'PIN'} (4 to 8 digits)`;
+  $('lock-set').textContent = on ? 'Change PIN' : 'Turn on';
+  $('lock-now').hidden = !on;
+  $('lock-now').disabled = locked;
+  $('lock-off').hidden = !on;
+  const choices = LOCK_MINUTES.includes(timeout) ? LOCK_MINUTES : [...LOCK_MINUTES, timeout].sort((a, b) => a - b);
+  $('lock-timeout').replaceChildren(...choices.map((m) => {
+    const o = document.createElement('option');
+    o.value = m;
+    o.textContent = m === 0 ? 'Never' : m === 1 ? 'After 1 minute' : `After ${m} minutes`;
+    return o;
+  }));
+  $('lock-timeout').value = timeout;
+}
+
+// Changes the lock with the web password; the PIN is then typed on the device.
+async function changeLock(what, body, on, done) {
+  const res = await call(`/api/settings/lock/${what}`,
+    { ...body, webPassword: $('lock-pw').value, code: $('lock-code').value.trim() }, $('lock-msg'));
+  $('lock-pw').value = '';
+  $('lock-code').value = '';
+  if (!res) return;
+  $('lock-pin').value = '';
+  current.lock = { ...current.lock, on, locked: false };
+  renderLock();
+  said($('lock-msg'), done);
+}
+
+$('lock-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  changeLock('pin', { pin: $('lock-pin').value }, true, current.lock.on ? 'PIN changed.' : 'On.');
+});
+
+$('lock-off').addEventListener('click', () => {
+  if (!$('lock-pw').reportValidity() || !$('lock-code').reportValidity()) return;
+  changeLock('off', {}, false, 'Off.');
+});
+
+$('lock-now').addEventListener('click', async () => {
+  if (!await call('/api/settings/lock/now', {}, $('lock-msg'))) return;
+  current.lock.locked = true;
+  renderLock();
+  said($('lock-msg'), 'Locked.');
+});
+
+$('lock-timeout').addEventListener('change', async (e) => {
+  const minutes = Number(e.target.value);
+  if (await call('/api/settings/lock/timeout', { minutes }, $('lock-msg'))) {
+    current.lock.timeout = minutes;
+    said($('lock-msg'), 'Saved.');
+  } else {
+    e.target.value = current.lock.timeout;
+  }
+});
+
 // ---- front display (RM4PE) ----
 
 const MAX_DIM = 8;
@@ -246,15 +330,7 @@ function updateDimAdd() {
   $('screen-dim').hidden = n === 0;
 }
 
-function renderPIN(s) {
-  $('pin-form').hidden = !s || !s.touch;
-  if ($('pin-form').hidden) return;
-  $('pin-state').textContent = s.pin ? 'A PIN is set.' : 'No PIN is set.';
-  $('pin-remove').hidden = !s.pin;
-}
-
 function renderScreen(s) {
-  renderPIN(s);
   const form = $('screen-form');
   form.hidden = !s || !s.present;
   if (form.hidden || form.contains(document.activeElement)) return;
@@ -268,8 +344,6 @@ function renderScreen(s) {
   $('screen-scramble').checked = c.scramble_pin;
   $('screen-picker').value = c.picker_seconds;
   $('screen-picker-out').textContent = pickerText(c.picker_seconds);
-  $('screen-pin-keep').value = c.pin_seconds;
-  $('screen-pin-keep-out').textContent = pinKeepText(c.pin_seconds);
   $('screen-dim').tBodies[0].replaceChildren(...(c.dim || []).map(dimRow));
   updateDimAdd();
   renderScreenController(s.controller);
@@ -296,11 +370,8 @@ $('screen-add').addEventListener('click', () => {
   $('screen-dim').tBodies[0].append(dimRow({ from: '22:00', to: '07:00', level: 10 }));
   updateDimAdd();
 });
-const seconds = (n) => (n === 1 ? '1 second' : n < 60 ? `${n} seconds` : `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`);
-const pickerText = (n) => seconds(Number(n));
-const pinKeepText = (n) => (Number(n) ? `after ${seconds(Number(n))}` : 'each time');
+const pickerText = (n) => `${n} seconds`; // 3 to 60
 $('screen-picker').addEventListener('input', (e) => { $('screen-picker-out').textContent = pickerText(e.target.value); });
-$('screen-pin-keep').addEventListener('input', (e) => { $('screen-pin-keep-out').textContent = pinKeepText(e.target.value); });
 
 $('screen-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -316,7 +387,6 @@ $('screen-form').addEventListener('submit', async (e) => {
     touch_switch: $('screen-touch').checked,
     scramble_pin: $('screen-scramble').checked,
     picker_seconds: Number($('screen-picker').value),
-    pin_seconds: Number($('screen-pin-keep').value),
     dim,
   };
   if (await call('/api/settings/screen', body, $('screen-msg'))) {
@@ -324,30 +394,6 @@ $('screen-form').addEventListener('submit', async (e) => {
     document.activeElement?.blur();
     loadSettings();
   }
-});
-
-async function savePIN(pin, done) {
-  const res = await call('/api/settings/screen/pin',
-    { pin, webPassword: $('pin-pw').value, code: $('pin-code').value.trim() }, $('pin-msg'));
-  $('pin-pw').value = '';
-  $('pin-code').value = '';
-  if (!res) return;
-  $('pin-form').reset();
-  said($('pin-msg'), done);
-  loadSettings();
-}
-$('pin-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  if ($('pin-new').value !== $('pin-again').value) {
-    $('pin-msg').textContent = 'The two PINs are not the same.';
-    return;
-  }
-  const off = $('screen-touch').checked ? '' : ' Turn on "Switch computers by touching the screen" to use it.';
-  savePIN($('pin-new').value, 'PIN set.' + off);
-});
-$('pin-remove').addEventListener('click', () => {
-  if (!$('pin-pw').reportValidity() || !$('pin-code').reportValidity()) return;
-  if (window.confirm('Remove the PIN? Anyone at the device can then switch computers.')) savePIN('', 'PIN removed.');
 });
 
 // ---- video & audio ----
@@ -385,7 +431,7 @@ function renderDisplay(d) {
     row.className = 'inline-form';
     const label = document.createElement('label');
     label.htmlFor = `display-mode-${port}`;
-    label.textContent = d.modes.length > 1 ? `Computer ${port}` : 'Resolution';
+    label.textContent = d.modes.length > 1 ? computerTitle(port) : 'Resolution';
     const sel = document.createElement('select');
     sel.id = `display-mode-${port}`;
     const opt = (value, text) => {
@@ -420,7 +466,7 @@ async function saveDisplayMode(port, sel, flash) {
     sel.dataset.saved = mode;
     said($('display-msg'), res.redetect
       ? 'Saved. The computer is detecting the new display mode; its picture returns in a few seconds.'
-      : (flash ? 'Saved; the HDMI bridge already had it.' : `Saved. Computer ${port} gets it when you switch to it.`));
+      : (flash ? 'Saved; the HDMI bridge already had it.' : `Saved. ${computerTitle(port)} gets it when you switch to it.`));
   } finally {
     for (const s of $('display-modes').querySelectorAll('select')) s.disabled = false;
   }
@@ -640,7 +686,7 @@ function renderSecurity(s) {
   $('totp-off').hidden = s.totp;
   $('totp-on').hidden = !s.totp;
   for (const el of document.querySelectorAll('.totp-only')) el.hidden = !s.totp;
-  for (const id of ['pw-code', 'ssh-auth-code', 'root-code', 'reset-code', 'pin-code']) $(id).required = s.totp;
+  for (const id of ['pw-code', 'ssh-auth-code', 'root-code', 'reset-code', 'lock-code']) $(id).required = s.totp;
 
   const ssh = s.ssh;
   kv($('ssh-info'), [

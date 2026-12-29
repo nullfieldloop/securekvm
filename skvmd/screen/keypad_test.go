@@ -3,98 +3,101 @@
 package screen
 
 import (
+	"bytes"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
-	"time"
 )
 
-// at is the middle of a key.
-func at(order string, key byte) (x, y int) {
-	for r := range keyRows {
-		for c := range keyCols {
-			if keyIn(order, r, c) == key {
-				return keyX + c*keyStep + keyW/2, keyY + r*keyRow + keyH/2
+func TestKeypad(t *testing.T) {
+	keys := KeypadKeys(InOrder, "Close")
+	page := image.Rect(0, 0, Width, Height)
+	for i, k := range keys {
+		if !k.Rect.In(page) {
+			t.Errorf("%s: %v is outside the page", k.Label, k.Rect)
+		}
+		for _, o := range keys[:i] {
+			if k.Rect.Overlaps(o.Rect) {
+				t.Errorf("%s overlaps %s", k.Label, o.Label)
+			}
+		}
+		mid := k.Rect.Min.Add(k.Rect.Size().Div(2))
+		for _, p := range []image.Point{mid, mid.Add(image.Pt(0, keyH/2))} {
+			if got := KeyAt(keys, p); got != k.Label {
+				t.Errorf("at %v: %q, want %q", p, got, k.Label)
 			}
 		}
 	}
-	return 10, 10 // no key there
-}
-
-type typist struct {
-	k   keypad
-	now time.Time
-
-	scramble bool
-}
-
-func (p *typist) report(down bool, key byte, after time.Duration) bool {
-	p.now = p.now.Add(after)
-	x, y := at(p.k.order, key)
-	enter := p.k.touch(touch{down: down, x: x, y: y, at: p.now})
-	p.k.mix(p.scramble)
-	return enter
-}
-
-func (p *typist) press(s string) (enter bool) {
-	for i := range len(s) {
-		p.report(true, s[i], 100*time.Millisecond)
-		enter = p.report(false, s[i], 50*time.Millisecond)
+	if got := KeyAt(keys, image.Pt(100, 10)); got != "" {
+		t.Errorf("above the keys: %q", got)
 	}
-	return enter
-}
-
-func TestKeypad(t *testing.T) {
-	p := typist{now: t0}
-	if p.press("5"); !p.k.open || p.k.digits != "" {
-		t.Fatalf("the first touch only opens it: %+v", p.k)
-	}
-	if p.press("258E") || p.k.digits != "258" {
-		t.Fatal("OK with too few digits")
-	}
-	if !p.press("0E") || p.k.digits != "2580" {
-		t.Fatalf("digits %q", p.k.digits)
-	}
-	if p.press("DD13579113"); p.k.digits != "25135791" {
-		t.Fatalf("digits %q, want 8 at most", p.k.digits)
-	}
-	p.press("DDDDDDDDD")
-	if p.press("x"); p.k.digits != "" {
-		t.Fatalf("digits %q after deleting all", p.k.digits)
-	}
-
-	// A held finger that flickers gives one digit.
-	p.report(true, '7', time.Second)
-	for range 5 {
-		p.report(false, '7', 200*time.Millisecond)
-		p.report(true, '7', 10*time.Millisecond)
-	}
-	if p.report(false, '7', 200*time.Millisecond); p.k.digits != "7" {
-		t.Fatalf("digits %q from one press", p.k.digits)
-	}
-	// Sliding off a key cancels it, and so do lost reports.
-	p.report(true, '1', time.Second)
-	p.report(true, '2', 50*time.Millisecond)
-	p.report(false, '2', 50*time.Millisecond)
-	p.report(true, '1', time.Second)
-	p.k.touch(touch{lost: true, at: p.now})
-	if p.report(false, '1', 50*time.Millisecond); p.k.digits != "7" {
-		t.Fatalf("digits %q after a slide", p.k.digits)
-	}
-	// Closing forgets the digits.
-	if p.k.expire(p.now.Add(keypadTime + time.Second)); p.k.open || p.k.digits != "" {
-		t.Fatalf("not closed: %+v", p.k)
+	if dir := os.Getenv("SKVM_SCREEN_DUMP"); dir != "" {
+		for name, img := range map[string]*image.RGBA{
+			"keypad": Keypad("● ● ● ●", keys, "4"),
+			"menu":   Keypad("Unlocked. Locks after 15 min without a touch.", RowKeys("Lock now", "Close"), ""),
+			"locked": ConfirmLocked("turn SSH on"),
+		} {
+			f, _ := os.Create(filepath.Join(dir, name+".png"))
+			png.Encode(f, img)
+			f.Close()
+		}
 	}
 }
 
+func TestFromPanel(t *testing.T) {
+	// Where a page's pixel lands on the panel leads back to that pixel.
+	src := image.NewRGBA(image.Rect(0, 0, Width, Height))
+	at := image.Pt(123, 45)
+	src.SetRGBA(at.X, at.Y, fg)
+	dst := ToPanel(src)
+	for y := range PanelH {
+		for x := range PanelW {
+			if dst.RGBAAt(x, y) == fg {
+				if got := FromPanel(image.Pt(x, y)); got != at {
+					t.Errorf("%v, want %v", got, at)
+				}
+				return
+			}
+		}
+	}
+	t.Error("pixel lost")
+}
+
+// The display's loop and the PIN lock draw at the same time (go test -race).
+func TestDrawTogether(t *testing.T) {
+	want := Keypad("Type the PIN", KeypadKeys(InOrder, "Close"), "1")
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				Clock("14:05:09", "Monday")
+				Message("Locking in 30 s", "Touch the screen.")
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				if got := Keypad("Type the PIN", KeypadKeys(InOrder, "Close"), "1"); !bytes.Equal(got.Pix, want.Pix) {
+					t.Error("a garbled keypad")
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// Each digit lands on each place about equally often.
 func TestScramble(t *testing.T) {
-	// Each digit lands on each place about equally often.
 	const rounds = 5000
 	var n [10][10]int
 	for range rounds {
-		o := scrambled()
+		o := Scrambled()
 		if len(o) != 10 {
 			t.Fatalf("order %q", o)
 		}
@@ -111,66 +114,6 @@ func TestScramble(t *testing.T) {
 		}
 		if sum != rounds { // missing from an order, or in it twice
 			t.Errorf("digit %d: %d times in %d orders", d, sum, rounds)
-		}
-	}
-
-	p := typist{now: t0, scramble: true}
-	orders := map[string]bool{}
-	for range 5 {
-		p.press("5")
-		o := p.k.order
-		if !p.press("2580E") || p.k.digits != "2580" {
-			t.Fatalf("digits %q", p.k.digits)
-		}
-		if p.k.order != o {
-			t.Fatal("the order changed while typing")
-		}
-		orders[o] = true
-		p.k.close()
-		p.now = p.now.Add(time.Second)
-	}
-	if len(orders) < 4 {
-		t.Fatalf("only %d orders in 5 openings", len(orders))
-	}
-	// Without an order yet, no digit can be pressed.
-	k := keypad{open: true, until: t0.Add(time.Hour)}
-	x, y := at(inOrder, '5')
-	k.touch(touch{down: true, x: x, y: y, at: t0.Add(time.Second)})
-	if k.touch(touch{x: x, y: y, at: t0.Add(1100 * time.Millisecond)}); k.digits != "" {
-		t.Fatal("a digit nobody could see")
-	}
-}
-
-func TestKeypadPage(t *testing.T) {
-	seen := map[byte]int{}
-	for y := range Height {
-		for x := range Width {
-			seen[keyAt(inOrder, x, y)]++
-		}
-	}
-	for _, k := range []byte("0123456789DE") {
-		if seen[k] != keyW*keyH {
-			t.Errorf("key %c has %d pixels, want %d", k, seen[k], keyW*keyH)
-		}
-	}
-	if keyAt(inOrder, -1, -1) != 0 || keyAt(inOrder, Width, Height) != 0 || keyAt(inOrder, 5000, 20) != 0 {
-		t.Error("a key outside the page")
-	}
-	dir := os.Getenv("SKVM_SCREEN_DUMP")
-	for name, img := range map[string]*image.RGBA{
-		"pin":     Keypad(inOrder, 3, false, '5'),
-		"pinfull": Keypad("7304918562", 8, false, 0),
-		"wrong":   Keypad(inOrder, 0, true, 0),
-		"locked":  Locked(time.Hour),
-		"locked1": Locked(1500 * time.Millisecond),
-	} {
-		if ink := inkBox(img); ink.Max.X > Width-2 || ink.Min.X < 8 {
-			t.Errorf("%s: drawn at %v", name, ink)
-		}
-		if dir != "" {
-			f, _ := os.Create(filepath.Join(dir, name+".png"))
-			png.Encode(f, img)
-			f.Close()
 		}
 	}
 }
