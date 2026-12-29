@@ -42,6 +42,7 @@ func newTest(t *testing.T, pin string, timeout, fails int) *fake {
 
 // start is a (re)start of the service with what was saved.
 func (f *fake) start() {
+	f.page = ""
 	l := New(f.saved, f.fails)
 	l.now = func() time.Time { return f.now }
 	l.matches = func(hash, pin string) bool {
@@ -93,6 +94,18 @@ func (f *fake) key(label string) {
 		}
 	}
 	f.t.Fatalf("no key %q on %q", label, f.page)
+}
+
+// A touched key is lit until the finger lifts, not longer.
+func TestLitKey(t *testing.T) {
+	f := newTest(t, "2580", 0, 0)
+	f.touch()
+	f.key("2")
+	f.shows("pressed", "\n2\n")
+	f.l.Lift()
+	if strings.Contains(f.page, "\n2\n") || !strings.Contains(f.page, "●") {
+		t.Fatalf("after lifting: %q", f.page)
+	}
 }
 
 // touch is a finger on the clock; it reports whether the lock took it.
@@ -157,6 +170,15 @@ func TestUnlock(t *testing.T) {
 	f.want("restart", true, false, false)
 }
 
+// waits: no digits, only the time left and a way out.
+func (f *fake) waits(what, left string) {
+	f.t.Helper()
+	f.shows(what, left)
+	if k := f.l.keys(); len(k) != 1 || k[0].Label != keyClose && k[0].Label != keyStop {
+		f.t.Fatalf("%s: keys %v", what, k)
+	}
+}
+
 func TestScreenNeverShowsThePIN(t *testing.T) {
 	f := newTest(t, "2580", 0, 0)
 	f.touch()
@@ -185,24 +207,40 @@ func TestWrongTriesWait(t *testing.T) {
 	}
 	f := newTest(t, "2580", 0, 0)
 	f.touch()
+	digits := f.l.keys()[:12]
 	for range 3 {
 		f.pin("1111")
 	}
-	f.shows("three wrong", "Try again in 30 s")
-	f.pin("2580")
+	f.waits("three wrong", "0:30")
+	// Touching where the digits were does nothing.
+	for _, k := range append([]screen.Key(nil), digits...) {
+		f.l.Tap(k.Rect.Min.Add(k.Rect.Size().Div(2)))
+	}
 	f.want("right PIN too soon", true, false, false)
+	if f.l.entered != "" || f.fails != 3 {
+		t.Fatalf("entered %q, %d wrong", f.l.entered, f.fails)
+	}
 	// Neither a restart ends the wait, nor closing the keypad.
 	f.start()
+	f.shows("after a restart, the clock", "")
 	f.touch()
-	f.pin("2580")
-	f.want("right PIN after a restart", true, false, false)
+	f.waits("a touch then", "0:30")
 	f.key(keyClose)
+	f.shows("closed, the clock", "")
 	f.touch()
-	f.shows("reopened", "Try again in")
-	f.after(29500 * time.Millisecond) // the wait is over, the keypad still open
+	f.waits("reopened", "0:30")
+	f.after(28 * time.Second)
+	f.waits("near the end", "0:02")
+	f.after(2 * time.Second) // it is over, and the digits are back
+	f.shows("after the wait", "Type the PIN")
+	f.after(5 * time.Second)
 	f.pin("1111")
-	f.shows("a fourth", "Try again in 60 s")
-	f.after(61 * time.Second)
+	f.waits("a fourth", "1:00")
+	f.after(39 * time.Second)
+	f.waits("the time goes down", "0:21")
+	f.after(2 * time.Second)
+	f.shows("without a touch, the clock", "")
+	f.after(20 * time.Second)
 	f.touch()
 	f.pin("2580")
 	f.want("after the wait", false, true, true)
@@ -334,6 +372,11 @@ func TestChangeNeedsBothPINs(t *testing.T) {
 	f.shows("asked", "type the current PIN")
 	f.pin("9035")
 	f.shows("the new one first", "Wrong PIN")
+	f.pin("9035")
+	f.pin("9035")
+	f.waits("three wrong for a change", "0:30")
+	f.after(29 * time.Second)
+	f.after(2 * time.Second)
 	f.pin("2580")
 	f.shows("then", "type the new PIN")
 	if *ok != 0 {

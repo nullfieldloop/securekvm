@@ -25,8 +25,11 @@ var (
 )
 
 const (
-	keypadTop = 40 // the line of text above the keys
-	keyW      = 80
+	keypadTop = 40  // the line of text above the keys
+	keyW      = 80  // a digit
+	editW     = 136 // Del and OK
+	editX     = 5 * keyW
+	sideX     = editX + editW
 	keyH      = (Height - keypadTop) / 2
 )
 
@@ -49,20 +52,23 @@ func Scrambled() string {
 }
 
 // KeypadKeys lays out the ten digits in the given order, five above five,
-// then Del above OK, then a big key for something else.
+// then Del above OK, then a key for something else.
 func KeypadKeys(order, extra string) []Key {
 	var keys []Key
-	put := func(label string, col, row, cols int) {
-		x, y := col*keyW, keypadTop+row*keyH
-		keys = append(keys, Key{label, image.Rect(x, y, x+cols*keyW, y+keyH)})
+	put := func(label string, x, w, row int) {
+		y := keypadTop + row*keyH
+		keys = append(keys, Key{label, image.Rect(x, y, x+w, y+keyH)})
 	}
 	for i, d := range order {
-		put(string(d), i%5, i/5, 1)
+		put(string(d), i%5*keyW, keyW, i/5)
 	}
-	put("Del", 5, 0, 1)
-	put("OK", 5, 1, 1)
-	return append(keys, Key{extra, image.Rect(6*keyW, keypadTop, Width, Height)})
+	put("Del", editX, editW, 0)
+	put("OK", editX, editW, 1)
+	return append(keys, SideKey(extra))
 }
+
+// SideKey is the key at the right edge.
+func SideKey(label string) Key { return Key{label, image.Rect(sideX, keypadTop, Width, Height)} }
 
 // RowKeys lays out big keys side by side.
 func RowKeys(labels ...string) []Key {
@@ -108,10 +114,20 @@ func Keypad(text string, keys []Key, active string) *image.RGBA {
 		draw.Draw(img, k.Rect.Inset(3), image.NewUniform(c), image.Point{}, draw.Src)
 		size := 40.0
 		if len(k.Label) > 1 {
-			size = 28
+			size = 26
 		}
 		centred(img, line{k.Label, size, true, fg}, k.Rect)
 	}
+	return img
+}
+
+// Waiting is the keypad without its digits while no PIN is taken: a line of
+// text, the time left, and the key at the side.
+func Waiting(text, left string, side Key) *image.RGBA {
+	img := Keypad(text, []Key{side}, "")
+	drawMu.Lock()
+	defer drawMu.Unlock()
+	centred(img, line{left, 80, true, fg}, image.Rect(0, keypadTop, side.Rect.Min.X, Height))
 	return img
 }
 

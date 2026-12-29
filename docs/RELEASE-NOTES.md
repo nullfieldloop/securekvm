@@ -53,6 +53,10 @@ See [FEATURES.md](FEATURES.md).
 - GL-RM4PE: turning the PIN lock on, changing the PIN and turning it off also
   need the web password, and a code if two-factor login is on.
 - GL-RM4PE: the digits of the PIN can get a new order each time.
+- GL-RM4PE: after too many wrong PINs, a touch shows the time left and no
+  digits. The digits come back when the time is up.
+- GL-RM4PE: larger OK and Del keys, and a touched key is lit only until the
+  finger lifts.
 - GL-RM4PE: a PIN that was set with an earlier build of this fork becomes the
   PIN of the lock, with an idle time of 5 minutes. The KVM then starts locked.
 - GL-RM4PE: the computers stay buttons on the bar, with their names. The names

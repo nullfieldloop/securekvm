@@ -50,6 +50,7 @@ type Guard interface {
 	// Tap is a finger that comes down on the page. It reports whether the
 	// lock took it; the picker gets it otherwise.
 	Tap(p image.Point) bool
+	Lift() // the finger of a touch it took is gone
 	On() bool
 	LockNow(how string) error
 }
@@ -176,6 +177,9 @@ func (s *Screen) route(o *owner, t touch) touch {
 		o.lock = s.guard != nil && s.guard.Tap(image.Pt(t.x, t.y))
 	case !t.down:
 		o.down, o.up = false, t.at
+		if o.lock && s.guard != nil {
+			s.guard.Lift()
+		}
 	}
 	t.locks = o.lock
 	return t

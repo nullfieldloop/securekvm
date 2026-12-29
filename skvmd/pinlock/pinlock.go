@@ -35,9 +35,11 @@ const (
 	// linger: a page that is reloaded doesn't make the monitor come and go.
 	linger = 2 * time.Second
 
-	tick       = 250 * time.Millisecond
-	highlight  = 400 * time.Millisecond // a touched key stays lit
-	entryStays = 30 * time.Second       // the keypad closes without a touch
+	tick      = 250 * time.Millisecond
+	highlight = time.Second // a touched key is lit until the finger lifts, at most this long
+	// The keypad closes this long after the last touch: longer than firstWait,
+	// so the digits come back while someone looks at the countdown.
+	entryStays = 40 * time.Second
 	menuStays  = 10 * time.Second
 	noteStays  = 4 * time.Second
 	warnBefore = time.Minute // at most; half the idle time if that is less
@@ -359,7 +361,26 @@ func (l *Lock) checksPIN() bool {
 	return l.view == viewUnlock || l.view == viewChange && l.cfg.On() && !l.current
 }
 
+// mustWait is how long no PIN is taken after wrong ones, 0 if it is now. The
+// digits are gone from the screen for that time.
+func (l *Lock) mustWait() time.Duration {
+	if !l.checksPIN() {
+		return 0
+	}
+	return max(l.blocked.Sub(l.now()), 0)
+}
+
+func (l *Lock) sideKey() screen.Key {
+	if l.view == viewChange {
+		return screen.SideKey(keyStop)
+	}
+	return screen.SideKey(keyClose)
+}
+
 func (l *Lock) keys() []screen.Key {
+	if l.mustWait() > 0 {
+		return []screen.Key{l.sideKey()}
+	}
 	switch l.view {
 	case viewUnlock:
 		return screen.KeypadKeys(l.order, keyClose)
@@ -378,9 +399,6 @@ func (l *Lock) text() string {
 		}
 		return fmt.Sprintf("Unlocked. Locks after %d min without a touch.", l.cfg.Timeout)
 	}
-	if d := l.blocked.Sub(l.now()); d > 0 && l.checksPIN() {
-		return fmt.Sprintf("Too many wrong PINs. Try again in %d s", seconds(d))
-	}
 	switch {
 	case l.note != "":
 		return l.note
@@ -396,7 +414,12 @@ func (l *Lock) text() string {
 
 func (l *Lock) show() {
 	id, draw := "", func() *image.RGBA { return nil }
-	if d, warn := l.warning(); l.view != viewNone {
+	if d := l.mustWait(); d > 0 {
+		s := seconds(d)
+		left := fmt.Sprintf("%d:%02d", s/60, s%60)
+		id = fmt.Sprintf("wait %d\n%s", l.view, left)
+		draw = func() *image.RGBA { return screen.Waiting("Too many wrong PINs. Try again in", left, l.sideKey()) }
+	} else if d, warn := l.warning(); l.view != viewNone {
 		text, active := l.text(), l.active
 		id = fmt.Sprintf("%d\n%s\n%s\n%s", l.view, text, active, l.order)
 		draw = func() *image.RGBA { return screen.Keypad(text, l.keys(), active) }
@@ -451,6 +474,14 @@ func (l *Lock) Tap(p image.Point) bool {
 	return mine
 }
 
+// Lift is the end of a touch that Tap took.
+func (l *Lock) Lift() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.active = ""
+	l.show()
+}
+
 // key handles a key of the keypad. What it returns runs without l.mu held.
 func (l *Lock) key(k string) (after func()) {
 	switch k {
@@ -465,7 +496,7 @@ func (l *Lock) key(k string) (after func()) {
 		l.open(viewNone)
 		return c.Cancel
 	}
-	if l.checksPIN() && l.now().Before(l.blocked) {
+	if l.mustWait() > 0 { // a digit touched just before
 		return nil
 	}
 	l.note = ""

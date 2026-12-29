@@ -226,7 +226,8 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   seconds; it counts for 6). The PIN is 4 to 8 digits, typed on the front
   screen; its bcrypt hash and the idle time are in `/data/pin-lock.json`. A
   file that can't be read counts as locked. After three wrong PINs each try
-  has to wait, 30 seconds at first and doubling up to 15 minutes; the count
+  has to wait, 30 seconds at first and doubling up to 15 minutes, and the screen
+  shows the time left in place of the digits; the count
   is saved before a PIN is checked (`/data/pin-fails`), so cutting the power
   doesn't help. The digits can get a new order each time the keypad is shown
   (Settings → System → Front display). It locks at every start of the root helper, from the web

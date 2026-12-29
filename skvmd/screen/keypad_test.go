@@ -37,6 +37,8 @@ func TestKeypad(t *testing.T) {
 	if dir := os.Getenv("SKVM_SCREEN_DUMP"); dir != "" {
 		for name, img := range map[string]*image.RGBA{
 			"keypad": Keypad("● ● ● ●", keys, "4"),
+			"wait":   Waiting("Too many wrong PINs. Try again in", "14:59", SideKey("Close")),
+			"change": Keypad("Change the PIN: type the current PIN", KeypadKeys(InOrder, "Cancel"), ""),
 			"menu":   Keypad("Unlocked. Locks after 15 min without a touch.", RowKeys("Lock now", "Close"), ""),
 			"locked": ConfirmLocked("turn SSH on"),
 		} {

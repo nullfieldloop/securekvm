@@ -184,9 +184,11 @@ func TestWaitPick(t *testing.T) {
 type guard struct {
 	locked bool
 	taps   []image.Point
+	lifts  int
 }
 
 func (g *guard) Tap(p image.Point) bool { g.taps = append(g.taps, p); return g.locked }
+func (g *guard) Lift()                  { g.lifts++ }
 func (g *guard) On() bool               { return true }
 func (g *guard) LockNow(string) error   { g.locked = true; return nil }
 
@@ -212,7 +214,7 @@ func TestRoute(t *testing.T) {
 		t.Errorf("a new touch: %v", g.taps)
 	}
 	g.locked = true
-	if send(1050, false).locks {
+	if send(1050, false).locks || g.lifts != 2 {
 		t.Error("the end of a touch changed hands")
 	}
 
