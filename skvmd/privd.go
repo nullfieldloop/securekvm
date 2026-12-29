@@ -130,13 +130,13 @@ func privd(args []string) {
 	}
 
 	// Settings reset: from the web page (skvmd audits it) or by holding the
-	// reset button for resetHold (audited here). Wipes the settings and
+	// reset button (audited here, with the time held). Wipes the settings and
 	// restarts into first-run setup.
 	var resetOnce sync.Once
-	reset := func(byButton bool) {
+	reset := func(held time.Duration) {
 		resetOnce.Do(func() {
-			if byButton {
-				audit.Open("/data/skvmd", logger).Record("settings_reset", "", "reset button held for 10 seconds")
+			if held > 0 {
+				audit.Open("/data/skvmd", logger).Record("settings_reset", "", fmt.Sprintf("reset button held for %.0f seconds", held.Seconds()))
 			}
 			if statusLED != nil {
 				_ = statusLED.Set(led.Blue)
@@ -255,7 +255,7 @@ func privd(args []string) {
 				return ledShow()
 			}
 			go (&buttonWatch{lock: lock, read: b.Pressed, led: statusLED, ledBack: ledBack, front: front,
-				pending: pending, ports: ports, reset: func() { reset(true) }, log: logger}).run()
+				pending: pending, ports: ports, reset: reset, log: logger}).run()
 		}
 	}
 	// confirmRequest checks a requested change now (so a mistake is
@@ -371,7 +371,7 @@ func privd(args []string) {
 			run = func() (any, error) {
 				go func() {
 					time.Sleep(time.Second) // let the page see it was confirmed
-					reset(false)
+					reset(0)
 				}()
 				return nil, nil
 			}

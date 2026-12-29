@@ -69,6 +69,7 @@ const pickValid = 3 * time.Second
 type message struct {
 	title, sub string
 	until      time.Time
+	danger     bool
 }
 
 func (m *message) shown(now time.Time) bool { return now.Before(m.until) }
@@ -197,14 +198,19 @@ func (s *Screen) Refresh() {
 }
 
 // Message shows a short message for d; an empty title ends it.
-func (s *Screen) Message(title, sub string, d time.Duration) {
+func (s *Screen) Message(title, sub string, d time.Duration) { s.message(title, sub, d, false) }
+
+// Warn is Message in red.
+func (s *Screen) Warn(title, sub string, d time.Duration) { s.message(title, sub, d, true) }
+
+func (s *Screen) message(title, sub string, d time.Duration, danger bool) {
 	if s == nil {
 		return
 	}
 	if title == "" {
 		s.msg.Store(nil)
 	} else {
-		s.msg.Store(&message{title, sub, time.Now().Add(d)})
+		s.msg.Store(&message{title, sub, time.Now().Add(d), danger})
 	}
 	s.Refresh()
 }
@@ -452,7 +458,12 @@ func (s *Screen) run(d panel) {
 		switch {
 		case msg != nil:
 			text = "message\n" + msg.title + "\n" + msg.sub
-			draw = func() error { return d.Show(ToPanel(Message(msg.title, msg.sub))) }
+			draw = func() error {
+				if msg.danger {
+					return d.Show(ToPanel(Warning(msg.title, msg.sub)))
+				}
+				return d.Show(ToPanel(Message(msg.title, msg.sub)))
+			}
 		case page != nil:
 			text = "page\n" + page.id
 			draw = func() error { return d.Show(ToPanel(page.img)) }

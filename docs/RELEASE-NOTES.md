@@ -55,6 +55,8 @@ See [FEATURES.md](FEATURES.md).
 - GL-RM4PE: the digits of the PIN can get a new order each time.
 - GL-RM4PE: after too many wrong PINs, a touch shows the time left and no
   digits. The digits come back when the time is up.
+- GL-RM4PE: deleting all settings with the front button takes 15 seconds
+  instead of 10, and the display counts down in red. Letting go cancels it.
 - GL-RM4PE: larger OK and Del keys, and a touched key is lit only until the
   finger lifts.
 - GL-RM4PE: a PIN that was set with an earlier build of this fork becomes the

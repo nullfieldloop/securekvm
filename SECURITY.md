@@ -56,7 +56,7 @@ confirmed; the GL-RM4PE's front screen shows it before you confirm.
 The GL-RM4PE's optional PIN lock restricts people at the device: the front
 button and the keyboard, mouse and monitor plugged into the KVM. It doesn't
 stop someone from unplugging a computer from the KVM, or from resetting all
-settings with the button (10 seconds), which deletes the PIN too.
+settings with the button (15 seconds), which deletes the PIN too.
 
 ## Known limits (not vulnerabilities)
 

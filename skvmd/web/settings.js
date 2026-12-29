@@ -143,6 +143,7 @@ async function loadSettings() {
   $('led-row').hidden = !current.led.present;
   $('led-enabled').checked = current.led.enabled;
   $('button-row').hidden = !current.button.present;
+  for (const e of document.querySelectorAll('.reset-hold')) e.textContent = current.button.present ? 15 : 10; // buttonwatch.go
   $('button-switch').checked = current.button.switch;
   renderLock();
   renderScreen(current.screen);

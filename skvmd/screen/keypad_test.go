@@ -39,6 +39,7 @@ func TestKeypad(t *testing.T) {
 			"keypad": Keypad("● ● ● ●", keys, "4"),
 			"wait":   Waiting("Too many wrong PINs. Try again in", "14:59", SideKey("Close")),
 			"change": Keypad("Change the PIN: type the current PIN", KeypadKeys(InOrder, "Cancel"), ""),
+			"reset":  Warning("Deletes all settings in 12 s", "Let go of the button to cancel."),
 			"menu":   Keypad("Unlocked. Locks after 15 min without a touch.", RowKeys("Lock now", "Close"), ""),
 			"locked": ConfirmLocked("turn SSH on"),
 		} {

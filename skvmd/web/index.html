@@ -522,7 +522,7 @@
             <span id="button-msg" class="muted small" role="status"></span>
             <p class="muted small">Computers with neither video nor USB connected are skipped. Several quick taps move
               on by as many. Holding the button for 3 to 8 seconds confirms a change that waits for it, and for
-              10 seconds resets all settings, whatever this is set to.</p>
+              15 seconds deletes all settings, whatever this is set to. The KVM's screen counts down before it does.</p>
           </div>
 
           <form id="lock-form" autocomplete="off" hidden>
@@ -552,7 +552,7 @@
               its screen or press of its button. The KVM can't tell when its keyboard is in use, so its screen warns
               before it locks. While someone watches on this page, the monitor on a locked KVM still shows the
               computer, as this hardware can't turn it off then. After three wrong PINs in a row the KVM waits, from
-              30 seconds up to 15 minutes. If you forget the PIN, holding the button for 10 seconds deletes all
+              30 seconds up to 15 minutes. If you forget the PIN, holding the button for 15 seconds deletes all
               settings, and the PIN with them.</p>
           </form>
 
@@ -643,7 +643,7 @@
           <p class="muted small">Deletes every setting: the web password and two-factor login, SSH keys and the root
             password, network and time settings, and the HTTPS certificate. The audit log and virtual-media images
             are kept. The device then restarts into first-run setup, which stays open for 15 minutes; it uses DHCP
-            again, so its address may change. Holding the button on the device for 10 seconds does the same (the
+            again, so its address may change. Holding the button on the device for <span class="reset-hold">10</span> seconds does the same (the
             LED blinks, or the front screen says so, while it counts).</p>
           <form id="reset-form" class="inline-form">
             <input type="password" id="reset-pw" aria-label="Web password" autocomplete="current-password" placeholder="Web password" required>
@@ -763,7 +763,7 @@
       <p id="confirm-dlg-locked" hidden>If the KVM is locked, touch its screen and unlock it first.</p>
       <p id="confirm-dlg-why" class="muted small">This change gives root access, so it takes effect only with a press on the
         device itself. The status light is blue while it waits; on the GL-RM4PE the front screen shows the
-        same change, so check that it matches. Holding the button for 10 seconds still resets all settings.</p>
+        same change, so check that it matches. Holding the button for <span class="reset-hold">10</span> seconds still resets all settings.</p>
       <p id="confirm-dlg-time" class="muted small" role="status"></p>
       <div class="row dialog-buttons">
         <button type="button" id="confirm-dlg-cancel" class="secondary">Cancel</button>

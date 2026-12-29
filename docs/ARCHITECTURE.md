@@ -238,7 +238,7 @@ GL code is used. Same SoC, encoder and partition layout as the RM1PE.
   changes with the button); a locked device has to be unlocked first, so that a PIN typed to
   unlock approves nothing else. Root-level changes need an unlocked device
   too. It doesn't stop someone who unplugs the computer from the KVM, or who
-  resets all settings with the button (10 seconds), which deletes the PIN.
+  resets all settings with the button (15 seconds), which deletes the PIN.
 - Build: `scripts/in-container.sh scripts/build-image.sh rm4pe` (Buildroot
   `securekvm_rm4pe_defconfig`; the board layer in
   `br2-external/board/common` is shared and takes the board name).
@@ -487,10 +487,12 @@ or replaced.
   could claim the device first, so set it up on a network you trust. No
   proof of physical presence is asked for: the RM1PE has no screen, and its
   only button is the reset.
-- **Settings reset:** holding the reset button for 10 seconds (on the
-  RM1PE the LED blinks blue and white from two seconds in; letting go
-  cancels), or Settings → System with the password and code and then a
-  press of the reset button (see below), deletes every
+- **Settings reset:** holding the button for 10 seconds on the RM1PE (the LED
+  blinks blue and white from two seconds in), or for 15 seconds on the RM4PE
+  (its screen counts down in red from 3 seconds in, or from 8 while a change
+  waits for the button), deletes every setting. Letting go earlier cancels.
+  Settings → System does the same with the password and code and then the
+  button (see below). It covers every
   setting in `/data` (passwords, two-factor, SSH and host keys, root
   password, network, time, display mode, LED, audio, front display, names of
   the computers, front button, PIN lock, TLS certificate) and restarts into
@@ -526,8 +528,8 @@ or replaced.
   out only when the button is used: on the GL-RM1PE a press under 3
   seconds; on the GL-RM4PE, where a tap changes computers, a hold of 3 to 8
   seconds, so that a taken-over web service can't have its request confirmed
-  by someone who only wants the next computer. 10 seconds is the settings
-  reset on both. A press counts only for the change that waited when it
+  by someone who only wants the next computer. The settings reset takes
+  longer on both: 10 seconds on the RM1PE and 15 on the RM4PE. A press counts only for the change that waited when it
   began. The helper builds the description
   itself from the checked request; the GL-RM4PE's front screen shows it,
   and the LED (RM1PE) is blue while it waits. Requests, confirmations,
@@ -548,7 +550,7 @@ or replaced.
   bcrypt hash. After three wrong tries in a row each next one waits, from 30
   seconds up to 15 minutes, and a restart doesn't end that. A try is saved to
   disk before it is checked, so cutting the power doesn't give a free one. The
-  PIN doesn't protect the cables, the power or the 10-second settings reset.
+  PIN doesn't protect the cables, the power or the 15-second settings reset.
 - **Web sessions and streams:** a video, audio and keyboard/mouse stream
   belongs to the login session that opened it and ends with it: logout,
   expiry (30 minutes idle, 12 hours at most) or a password change

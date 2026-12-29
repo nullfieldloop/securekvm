@@ -34,6 +34,7 @@ var (
 	bg     = color.RGBA{0, 0, 0, 255}
 	fg     = color.RGBA{255, 255, 255, 255}
 	subtle = color.RGBA{160, 168, 182, 255}
+	danger = color.RGBA{178, 24, 36, 255}
 )
 
 var (
@@ -114,10 +115,13 @@ func blank() *image.RGBA {
 }
 
 // page draws lines centred, as a block, on a black landscape page.
-func page(lines ...line) *image.RGBA {
+func page(lines ...line) *image.RGBA { return pageOn(bg, lines...) }
+
+func pageOn(back color.RGBA, lines ...line) *image.RGBA {
 	drawMu.Lock()
 	defer drawMu.Unlock()
 	img := blank()
+	draw.Draw(img, img.Bounds(), image.NewUniform(back), image.Point{}, draw.Src)
 	type placed struct {
 		f      font.Face
 		w      int
@@ -168,6 +172,11 @@ func Clock(clock, date string) *image.RGBA {
 // Message is a short message with a smaller line below it.
 func Message(title, sub string) *image.RGBA {
 	return page(line{title, 56, true, fg}, line{sub, 28, false, subtle})
+}
+
+// Warning is Message on red.
+func Warning(title, sub string) *image.RGBA {
+	return pageOn(danger, line{title, 56, true, fg}, line{sub, 28, false, fg})
 }
 
 // Confirm asks the owner to hold the front button to confirm a change, and
