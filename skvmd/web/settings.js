@@ -247,7 +247,7 @@ $('idle-minutes').addEventListener('change', async (e) => {
   const minutes = Number(e.target.value);
   if (await call('/api/settings/session', { minutes }, $('idle-msg'))) {
     current.security.idleMinutes = minutes;
-    $('idle-msg').textContent = 'Saved.';
+    said($('idle-msg'), 'Saved.');
   } else {
     e.target.value = current.security.idleMinutes;
   }
