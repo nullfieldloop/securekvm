@@ -66,7 +66,8 @@ See [FEATURES.md](FEATURES.md).
   over.
 - GL-RMQ1: while the button is held, the round screen counts down to the
   settings reset, which still takes 10 seconds. Not tested on a device.
-- Moves of the relative mouse count as activity for the automatic logout.
+- Moves of the relative mouse count as activity for the automatic logout, and
+  its warning also shows in full screen.
 
 ## 0.2.2 (2026-12-29)
 

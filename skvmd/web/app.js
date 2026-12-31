@@ -162,6 +162,14 @@ for (const t of ['pointermove', 'pointerdown', 'keydown', 'wheel']) {
   document.addEventListener(t, activity, { capture: true, passive: true });
 }
 
+// In full screen only what is inside the viewer can be seen.
+function placeIdleNote() {
+  const note = $('idle-note');
+  const full = !$('viewer').hidden && isFull(); // viewer.js
+  if (full === (note.parentElement === $('stage'))) return;
+  if (full) $('stage').append(note); else document.querySelector('main').before(note);
+}
+
 async function checkIdle() {
   clearTimeout(idleTimer);
   let wait = 10000;
@@ -177,6 +185,7 @@ async function checkIdle() {
         $('login-note').hidden = $('login').hidden;
       } else if (s) {
         const left = s.idleSeconds || 0;
+        placeIdleNote();
         $('idle-note').hidden = left > 60;
         $('idle-left').textContent = left;
         if (left <= 60) wait = 1000;

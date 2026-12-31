@@ -196,6 +196,7 @@ dialog h2 { margin-top: 0; }
 #upd-steps li.done::after, #upd-start-steps li.done::after { content: " \2713"; }
 #upd-steps li.now, #upd-start-steps li.now { font-weight: 600; }
 .banner.info { border-left-color: var(--signal); }
+#stage #idle-note { position: absolute; z-index: 6; top: 12px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; box-sizing: border-box; }
 #setup-form input + label { margin-top: .75rem; }
 #ssh-key-table .small-button { margin: 0; padding: .2rem .6rem; font-size: .85rem; }
 #key-dlg { width: min(28rem, calc(100vw - 2rem)); }
