@@ -23,6 +23,7 @@ import (
 	"skvmd/auth"
 	"skvmd/certs"
 	"skvmd/enroll"
+	"skvmd/imgstream"
 	"skvmd/priv"
 	"skvmd/redirect"
 	"skvmd/settings"
@@ -93,6 +94,7 @@ func newTestKVM(t *testing.T, handlers map[string]priv.Handler) *testKVM {
 		enroll: enroll.New(), media: vmedia.Open(filepath.Join(dir, "none"), noGadget{}),
 		inputMode: func() string { return "" }, legal: legal, viewer: viewer.Open(dir, logger),
 		setRelative: func(bool) error { return nil },
+		stream:      &imgstream.Manager{}, // so that its login check is tested
 	}
 	k.h = newServer("", k.s).Handler
 	return k

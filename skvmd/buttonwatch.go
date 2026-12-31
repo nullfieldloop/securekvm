@@ -16,14 +16,15 @@ import (
 	"skvmd/settings"
 )
 
-// Both boards have one button. Held for long enough, it resets the settings.
+// Every board has one button. Held for long enough, it resets the settings.
 //
-// On the RM1PE a press shorter than 3 seconds confirms a change waiting for
+// On the RM1PE and RMQ1 a press shorter than 3 seconds confirms a change waiting for
 // it (skvmd/confirm). On the RM4PE a tap changes computers, so confirming
 // there takes a hold of 3 to 8 seconds: a change that a taken-over web
 // service asks for must not be confirmed by someone who only wanted the
 // next computer. It also takes longer to reset the settings there, as that
-// button is pressed more often, and the display counts down.
+// button is pressed more often. The RMQ1 is like the RM1PE; its screen has a
+// Confirm key too. Both screens count down.
 
 var (
 	oneGesture = button.Timing{Tap: 3 * time.Second, Reset: 10 * time.Second}
@@ -60,12 +61,15 @@ type buttonWatch struct {
 	log     *log.Logger
 }
 
+// hintFrom is when the display starts to say what holding the button does.
+const hintFrom = 3 * time.Second
+
 // holdHint is what the front display says while the button is held: nothing
 // at first, then what letting go confirms, then how long until all settings
 // are deleted.
 func holdHint(t button.Timing, held time.Duration, summary string) (title, sub string, danger bool) {
 	switch {
-	case held < t.HoldMin:
+	case held < hintFrom:
 		return "", "", false
 	case summary != "" && held < t.HoldMax:
 		return "Let go to confirm", summary, false
@@ -140,7 +144,7 @@ func (w *buttonWatch) run() {
 				_ = w.ledBack()
 			}
 		}
-		if w.ports == nil {
+		if w.ports == nil && w.front == nil {
 			continue
 		}
 		if id == "" {

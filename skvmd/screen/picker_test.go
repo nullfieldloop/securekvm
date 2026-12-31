@@ -21,7 +21,7 @@ type step struct{ ms, x int }
 
 func play(p *picker, steps ...step) (port, at int) {
 	for i, s := range steps {
-		t := touch{down: s.x >= 0, x: s.x, y: 80, at: t0.Add(time.Duration(s.ms) * time.Millisecond)}
+		t := panelTouch{down: s.x >= 0, x: s.x, y: 80, at: t0.Add(time.Duration(s.ms) * time.Millisecond)}
 		if got := p.touch(t, keep); got != 0 {
 			return got, i
 		}
@@ -74,7 +74,7 @@ func TestPicker(t *testing.T) {
 	// Reports were lost while a finger was on a box.
 	p = picker{}
 	play(&p, step{0, b1}, step{80, -1}, step{1000, b2})
-	p.touch(touch{lost: true, at: t0.Add(1010 * time.Millisecond)}, keep)
+	p.touch(panelTouch{lost: true, at: t0.Add(1010 * time.Millisecond)}, keep)
 	if port, _ := play(&p, step{1080, -1}); port != 0 {
 		t.Errorf("chose %d after losing reports", port)
 	}
@@ -133,9 +133,9 @@ func TestReadTouches(t *testing.T) {
 		}
 		w.Write([]byte{1, 2, 3})
 	}()
-	var got []touch
-	err := readTouches(r, func() time.Time { return t0 }, func(t touch) { got = append(got, t) })
-	want := []touch{{down: true, x: 500, y: 80, at: t0}, {down: true, x: 510, y: 80, at: t0}, {x: 510, y: 80, at: t0},
+	var got []panelTouch
+	err := readTouches(r, func() time.Time { return t0 }, func(t panelTouch) { got = append(got, t) })
+	want := []panelTouch{{down: true, x: 500, y: 80, at: t0}, {down: true, x: 510, y: 80, at: t0}, {x: 510, y: 80, at: t0},
 		{down: true, x: 510, y: 170, at: t0}, {lost: true, x: 510, y: 170, at: t0}}
 	if !errors.Is(err, io.ErrUnexpectedEOF) || len(got) != len(want) {
 		t.Fatalf("%v, %+v", err, got)
@@ -197,8 +197,8 @@ func TestRoute(t *testing.T) {
 	g := &guard{locked: true}
 	s := &Screen{guard: g, poke: make(chan struct{}, 1)}
 	var o owner
-	send := func(ms int, down bool) touch {
-		return s.route(&o, touch{down: down, x: 50, y: 60, at: t0.Add(time.Duration(ms) * time.Millisecond)})
+	send := func(ms int, down bool) panelTouch {
+		return s.route(&o, panelTouch{down: down, x: 50, y: 60, at: t0.Add(time.Duration(ms) * time.Millisecond)})
 	}
 	if !send(0, true).locks {
 		t.Fatal("a touch got past the lock")
@@ -226,8 +226,8 @@ func TestRoute(t *testing.T) {
 	}
 	p := picker{open: true, until: t0.Add(time.Hour)}
 	box := boxRect(2, false).Min.X + 20
-	p.touch(touch{down: true, covered: true, x: box, y: 80, at: t0.Add(3 * time.Second)}, keep)
-	if got := p.touch(touch{x: box, y: 80, at: t0.Add(3100 * time.Millisecond)}, keep); got != 0 {
+	p.touch(panelTouch{down: true, covered: true, x: box, y: 80, at: t0.Add(3 * time.Second)}, keep)
+	if got := p.touch(panelTouch{x: box, y: 80, at: t0.Add(3100 * time.Millisecond)}, keep); got != 0 {
 		t.Errorf("chose %d behind a message", got)
 	}
 }

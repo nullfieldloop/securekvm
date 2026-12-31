@@ -52,7 +52,7 @@ const (
 )
 
 // readTouches passes each report from r to report, until reading fails.
-func readTouches(r io.Reader, now func() time.Time, report func(touch)) error {
+func readTouches(r io.Reader, now func() time.Time, report func(panelTouch)) error {
 	var (
 		buf     = make([]byte, 64*eventSize) // evdev returns whole events
 		px, py  int
@@ -82,7 +82,7 @@ func readTouches(r io.Reader, now func() time.Time, report func(touch)) error {
 			case typ == evSyn && code == synDropped:
 				lost = true
 			case typ == evSyn && code == synReport:
-				t := touch{down: down, at: now()}
+				t := panelTouch{down: down, at: now()}
 				p := FromPanel(image.Pt(px, py))
 				t.x, t.y = p.X, p.Y
 				if lost {

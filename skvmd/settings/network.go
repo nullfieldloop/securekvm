@@ -24,7 +24,6 @@ const (
 	netConf     = "/data/network.conf"
 	netTrial    = "/run/securekvm/network.trial"
 	netScript   = "/etc/init.d/S40network"
-	netIface    = "eth0"
 	maxDNS      = 3
 	DefaultHost = "securekvm"
 	// TrialTimeout is how long a changed address has to be confirmed
@@ -32,10 +31,12 @@ const (
 	TrialTimeout = 120 * time.Second
 )
 
-// WiredInterface is the network interface with the device's address.
-const WiredInterface = netIface
+var netIface = sync.OnceValue(func() string { return BoardIface(System().Board) })
 
-// Network is the IPv4 configuration of the wired interface.
+// NetInterface is the network interface with the device's address.
+func NetInterface() string { return netIface() }
+
+// Network is the IPv4 configuration of the network interface.
 type Network struct {
 	Hostname string   `json:"hostname"`
 	Mode     string   `json:"mode"`              // "dhcp" or "static"
@@ -181,7 +182,7 @@ type NetStatus struct {
 func CurrentStatus() NetStatus {
 	st := NetStatus{}
 	st.Hostname, _ = os.Hostname()
-	if ifc, err := net.InterfaceByName(netIface); err == nil {
+	if ifc, err := net.InterfaceByName(netIface()); err == nil {
 		st.MAC = ifc.HardwareAddr.String()
 		st.Link = ifc.Flags&net.FlagRunning != 0
 		addrs, _ := ifc.Addrs()
@@ -270,6 +271,9 @@ func (m *NetworkManager) RecoverStaleTrial() bool {
 	_ = m.run("restart")
 	return true
 }
+
+// Renew asks the DHCP server of a Wi-Fi network just joined for an address.
+func (m *NetworkManager) Renew() error { return m.run("renew") }
 
 // Saved returns the stored configuration.
 func (m *NetworkManager) Saved() Network { return decodeNetwork(m.confPath) }

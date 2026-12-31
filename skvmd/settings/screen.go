@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -20,8 +21,11 @@ import (
 //
 //	/data/screen.json   ScreenConfig
 var (
-	screenFile = "/data/screen.json"
-	screenGlob = "/sys/class/drm/card*-DSI-*"
+	screenFile  = "/data/screen.json"
+	screenGlobs = []string{
+		"/sys/class/drm/card*-DSI-*",
+		"/sys/class/drm/card*-Unknown-*", // RMQ1: the picture the boot loader set up (simpledrm)
+	}
 )
 
 // DimPeriod sets the backlight to Level (percent, 0 = off) from From to To
@@ -38,6 +42,8 @@ type ScreenConfig struct {
 	DateFormat string      `json:"date_format"`
 	Brightness int         `json:"brightness"` // percent, 0 = off
 	Dim        []DimPeriod `json:"dim"`
+	Rotation   int         `json:"rotation,omitempty"`  // RMQ1: degrees clockwise, one of Rotations
+	OffAfter   int         `json:"off_after,omitempty"` // RMQ1: seconds without a touch until the screen turns off, one of ScreenTimeouts
 	// TouchSwitch lets someone at the device pick the computer on the front
 	// display (skvmd/screen/picker.go). Off unless the owner turns it on.
 	TouchSwitch bool `json:"touch_switch"`
@@ -55,6 +61,26 @@ const (
 	MinPickerSeconds     = 3
 	MaxPickerSeconds     = 60
 )
+
+// ScreenTimeouts are the choices for OffAfter, in the order the touch screen
+// steps through them; 0 is never.
+var ScreenTimeouts = []int{30, 60, 120, 300, 600, 1800, 0}
+
+// TimeoutText is one of ScreenTimeouts in words.
+func TimeoutText(seconds int) string {
+	switch {
+	case seconds == 0:
+		return "Never"
+	case seconds < 60:
+		return fmt.Sprintf("%d seconds", seconds)
+	case seconds == 60:
+		return "1 minute"
+	}
+	return fmt.Sprintf("%d minutes", seconds/60)
+}
+
+// Rotations are the ways round the RMQ1's picture can be.
+var Rotations = []int{0, 90, 180, 270}
 
 // FormatChoice is a time or date format the page offers; Example is how it
 // shows 14:05:09 on Friday, 4 December 2026.
@@ -123,6 +149,12 @@ func (c ScreenConfig) Validate() error {
 	if c.PickerSeconds != 0 && (c.PickerSeconds < MinPickerSeconds || c.PickerSeconds > MaxPickerSeconds) {
 		return fmt.Errorf("the computers can stay on the display for %d to %d seconds", MinPickerSeconds, MaxPickerSeconds)
 	}
+	if !slices.Contains(Rotations, c.Rotation) {
+		return errors.New("rotation must be 0, 90, 180 or 270 degrees")
+	}
+	if !slices.Contains(ScreenTimeouts, c.OffAfter) {
+		return errors.New("unknown time until the screen turns off")
+	}
 	if len(c.Dim) > MaxDimPeriods {
 		return fmt.Errorf("at most %d dimming periods", MaxDimPeriods)
 	}
@@ -177,7 +209,11 @@ func (c ScreenConfig) LevelAt(t time.Time) int {
 
 // ScreenPresent reports whether the device has a front display.
 func ScreenPresent() bool {
-	m, _ := filepath.Glob(screenGlob)
+	var m []string
+	for _, g := range screenGlobs {
+		l, _ := filepath.Glob(g)
+		m = append(m, l...)
+	}
 	return len(m) > 0
 }
 
@@ -214,6 +250,20 @@ func SetScreen(c ScreenConfig) error {
 		return err
 	}
 	return writeAtomic(screenFile, append(b, '\n'), 0o600)
+}
+
+// SetScreenRotation changes only the rotation.
+func SetScreenRotation(deg int) error {
+	c := Screen()
+	c.Rotation = deg
+	return SetScreen(c)
+}
+
+// SetScreenOffAfter changes only the time until the screen turns off.
+func SetScreenOffAfter(seconds int) error {
+	c := Screen()
+	c.OffAfter = seconds
+	return SetScreen(c)
 }
 
 // Location is the device's time zone for display (UTC if it can't be read).

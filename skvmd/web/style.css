@@ -191,10 +191,10 @@ dialog h2 { margin-top: 0; }
 #keys-menu .keys button { min-height: var(--hit); margin: 0; padding: .35rem .6rem; font-size: .9rem; background: transparent; color: var(--ink); border: 1px solid var(--line); }
 #keys-menu .keys button:hover { border-color: var(--signal); }
 #keys-msg:empty { display: none; }
-#upd-steps { padding-left: 1.4rem; }
-#upd-steps li.done { color: var(--ink-2); }
-#upd-steps li.done::after { content: " \2713"; }
-#upd-steps li.now { font-weight: 600; }
+#upd-steps, #upd-start-steps { padding-left: 1.4rem; }
+#upd-steps li.done, #upd-start-steps li.done { color: var(--ink-2); }
+#upd-steps li.done::after, #upd-start-steps li.done::after { content: " \2713"; }
+#upd-steps li.now, #upd-start-steps li.now { font-weight: 600; }
 .banner.info { border-left-color: var(--signal); }
 #setup-form input + label { margin-top: .75rem; }
 #ssh-key-table .small-button { margin: 0; padding: .2rem .6rem; font-size: .85rem; }

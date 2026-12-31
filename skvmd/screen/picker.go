@@ -17,9 +17,9 @@ const (
 	pickDone    = 2 * time.Second        // stays to show the new choice
 )
 
-// touch is a report from the panel, in page pixels. lost: reports are
+// panelTouch is a report from the panel, in page pixels. lost: reports are
 // missing, so whatever was going on doesn't count.
-type touch struct {
+type panelTouch struct {
 	down, lost bool
 	x, y       int
 	at         time.Time
@@ -41,7 +41,7 @@ type picker struct {
 
 // touch handles a report and returns the chosen box, 0 for none. The picker
 // closes when nobody touches it for keep.
-func (p *picker) touch(t touch, keep time.Duration) int {
+func (p *picker) touch(t panelTouch, keep time.Duration) int {
 	quiet := t.at.Sub(p.last) >= pickerGap
 	p.last = t.at
 	switch {
