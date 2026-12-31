@@ -2,8 +2,9 @@
 
 This is a fork of [SecureKVM](https://github.com/MJWaters1985/securekvm) by
 Mike Waters. This page lists what it adds to version 0.2.2 and where to find
-it. It was tested on one GL-RM4PE. Nothing here was tested on a GL-RM1PE or a
-GL-RMQ1.
+it. The additions were tested on one GL-RM4PE on top of earlier versions.
+Together with 0.2.2 they start there, and the tests by hand aren't finished
+yet. Nothing here was tested on a GL-RM1PE or a GL-RMQ1.
 
 The settings named here are in the web page under Settings.
 
