@@ -559,7 +559,8 @@ differences.
   removing a key, key-only login) needs no press. So code running as the
   web service cannot give itself root. What it still could do: on the
   GL-RM1PE, which has no screen, swap the change the owner is confirming
-  for another just before the owner presses the button for their own; on X
+  for another just before the owner presses the button for their own; the
+  other models' screens show what is being confirmed.
 - **PIN lock (RM4PE):** an optional PIN of 4 to 8 digits for people at the
   device (`skvmd/pinlock`). While it is locked, the front button changes
   nothing, no computer can be chosen on the display, and the keyboard, mouse
